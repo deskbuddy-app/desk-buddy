@@ -260,14 +260,21 @@ func (s *Screen) toLandscape(px, py int) (int, int) {
 	return py, PW - 1 - px
 }
 
-// isBasicKindle is true on the older Basic Kindles (600 × 800, set in setPanel), so Compact
-// mode is on by default on first run. The 2022/2024 Basics share 1072 × 1448 with the
-// Paperwhite 3/4 and Voyage, so there it stays a choice in Settings › Screen.
+// isBasicKindle is true on 6" Basic Kindles (model.go; or any 600 × 800 screen, set in
+// setPanel), so Compact mode is on by default on first run.
 var isBasicKindle bool
 
-// panelSize asks FBInk and the Linux framebuffer (/dev/fb0) for the panel's size in pixels,
-// portrait (a Paperwhite 2: 758 × 1024); the Paperwhite 2's when it can't tell.
+// panelSize: the panel's size in pixels, portrait (a Paperwhite 2: 758 × 1024). The model
+// (from the serial number, model.go) knows it best; otherwise FBInk and the Linux framebuffer
+// (/dev/fb0) are asked, and it's the Paperwhite 2's when they can't tell.
 func panelSize() (int, int) {
+	if thisKindle.Name != "" {
+		isBasicKindle = thisKindle.Compact
+	}
+	if thisKindle.W > 0 {
+		log.Printf("panel %d × %d (%s)", thisKindle.W, thisKindle.H, thisKindle.Name)
+		return thisKindle.W, thisKindle.H
+	}
 	b, _ := exec.Command(fbinkBin, "-e").CombinedOutput()
 	w, h := parseFBInkEnv(string(b))
 	if w == PW && h == PH && !strings.Contains(string(b), "758") {

@@ -78,7 +78,11 @@ func updatesPane(v *View, ui *UI, st Status, x0, x1, y int) {
 		fillRect(img, image.Rect(x0, y+68, x1, y+69), grey4)
 		y += 74
 	}
-	row("Version", "The Kindle app's build", buildVersion)
+	hint := "The Kindle app's build"
+	if thisKindle.Name != "" {
+		hint += " · on a " + thisKindle.Name
+	}
+	row("Version", hint, buildVersion)
 	if st.Battery >= 0 {
 		state := ""
 		if st.Charging {
