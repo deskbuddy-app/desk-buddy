@@ -84,11 +84,63 @@ func findServers() []FoundServer {
 			seen[addr] = FoundServer{Name: r.Name, Addr: addr}
 		}
 	}
+	if len(seen) == 0 { // no answer (some routers and the Kindle's firewall drop it): check each address
+		for _, f := range probeSubnet() {
+			seen[f.Addr] = f
+		}
+	}
 	var out []FoundServer
 	for _, s := range seen {
 		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// probeSubnet asks every address on the Kindle's network (up to /24) for /api/where on port
+// 8787, a few at a time. A normal outgoing connection, so nothing in between drops the answer.
+// 200 or 401 (needs the key) means Desk Buddy is there. Takes a few seconds at most.
+func probeSubnet() []FoundServer {
+	var ips []string
+	ifs, _ := net.InterfaceAddrs()
+	for _, a := range ifs {
+		n, ok := a.(*net.IPNet)
+		if !ok || n.IP.To4() == nil || n.IP.IsLoopback() || !n.IP.IsPrivate() {
+			continue
+		}
+		me := n.IP.To4()
+		base := me.Mask(net.CIDRMask(24, 32))
+		for i := 1; i < 255; i++ {
+			if byte(i) != me[3] {
+				ips = append(ips, net.IPv4(base[0], base[1], base[2], byte(i)).String())
+			}
+		}
+	}
+	hc := &http.Client{Timeout: 1200 * time.Millisecond}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var out []FoundServer
+	sem := make(chan struct{}, 32)
+	for _, ip := range ips {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(ip string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			addr := "http://" + ip + ":8787"
+			resp, err := hc.Get(addr + "/api/where")
+			if err != nil {
+				return
+			}
+			resp.Body.Close()
+			if resp.StatusCode == 200 || resp.StatusCode == 401 {
+				mu.Lock()
+				out = append(out, FoundServer{Addr: addr}) // no name: callers keep the one they know
+				mu.Unlock()
+			}
+		}(ip)
+	}
+	wg.Wait()
 	return out
 }
 
@@ -203,6 +255,9 @@ func autoFind(c *Client, name, current, cloud string) (string, string, bool) {
 	}
 	for _, f := range findServers() {
 		if f.Addr != current && live(f.Addr) {
+			if f.Name == "" {
+				f.Name = name
+			}
 			return f.Name, f.Addr, true
 		}
 	}
@@ -272,7 +327,11 @@ func serverList(v *View, ui *UI, x0, x1, y int) int {
 	default:
 		for _, s := range ui.Found {
 			host := strings.TrimPrefix(s.Addr, "http://")
-			row(s.Name, host+" · updates while it's on", ui.ServerLocal && ui.ServerAddr == s.Addr, "serverset", s.Name+"|"+s.Addr)
+			title := s.Name
+			if title == "" {
+				title = "Computer at " + strings.TrimSuffix(host, ":8787")
+			}
+			row(title, host+" · updates while it's on", ui.ServerLocal && ui.ServerAddr == s.Addr, "serverset", s.Name+"|"+s.Addr)
 		}
 	}
 	if ui.PairCode != "" { // waiting for Allow on the computer: the code to compare

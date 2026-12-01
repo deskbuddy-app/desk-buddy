@@ -174,5 +174,8 @@ func refind(c *Client, name, current string) (string, string, bool) {
 	if pick == nil || pick.Addr == current || tryServer(c, pick.Addr) != nil {
 		return "", "", false
 	}
+	if pick.Name == "" { // found by checking each address: keep the name we know
+		return name, pick.Addr, true
+	}
 	return pick.Name, pick.Addr, true
 }
