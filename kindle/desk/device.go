@@ -577,66 +577,99 @@ func readTouch(taps chan<- Tap) {
 		touchFingers = int(sl.Max) + 1
 	}
 	log.Printf("touch: up to %d fingers", touchFingers)
-	active := map[int32]bool{} // slots with a finger on the screen
-	most := 0
-
-	var x, y int32 = -1, -1
-	slot := int32(0)
-	down, placed := false, false
-	var start time.Time
-	var dx, dy int
-	lift := func() {
-		if down {
-			down = false
-			if placed {
-				ux, uy := dx, dy
-				if x >= 0 && y >= 0 {
-					ux, uy = scale(x, ax, PW), scale(y, ay, PH)
-				}
-				taps <- Tap{X: dx, Y: dy, UpX: ux, UpY: uy, Hold: time.Since(start), Fingers: max(1, most)}
-			}
-		}
-	}
+	tr := newTouchTracker(ax, ay)
 	err = readEvents(f, func(e inputEvent) {
-		switch {
-		case e.typ == evAbs && e.code == absMTSlot:
-			slot = e.val
-		case e.typ == evAbs && e.code == absMTTrack && slot != 0: // another finger down or up
-			if e.val >= 0 {
-				active[slot] = true
-				most = max(most, len(active))
-			} else {
-				delete(active, slot)
-			}
-		case slot != 0:
-			// another finger's position: not used
-		case e.typ == evAbs && (e.code == absMTX || e.code == absX):
-			x = e.val
-		case e.typ == evAbs && (e.code == absMTY || e.code == absY):
-			y = e.val
-		case e.typ == evAbs && e.code == absMTTrack:
-			if e.val >= 0 {
-				active[0] = true
-				if len(active) == 1 { // a new touch: count its fingers from here
-					most = 0
-				}
-				most = max(most, len(active))
-				down, placed, start = true, false, time.Now()
-			} else {
-				lift()
-				delete(active, 0)
-			}
-		case e.typ == evKey && e.code == btnTouch:
-			if e.val == 1 && !down {
-				down, placed, start = true, false, time.Now()
-			} else if e.val == 0 {
-				lift()
-			}
-		case e.typ == evSyn && down && !placed && x >= 0 && y >= 0:
-			dx, dy, placed = scale(x, ax, PW), scale(y, ay, PH), true
+		if t, ok := tr.feed(e, time.Now()); ok {
+			taps <- t
 		}
 	})
 	log.Println("touch:", err)
+}
+
+// touchTracker turns the touchscreen's events into Taps. The first finger of a touch is
+// followed in whichever slot it lands: newer Kindles (e.g. the Paperwhite Signature Edition)
+// can put a quick next touch in slot 1, and reading only slot 0 then reused the last touch's
+// position, so a fast swipe on the Deck became a tap (or a hold) on an app tile (issue #4).
+// Each slot keeps its own last position, since an unchanged coordinate isn't sent again.
+type touchTracker struct {
+	ax, ay  absinfo
+	pos     map[int32]*[2]int32 // each slot's last x, y (-1: not known yet)
+	active  map[int32]bool      // slots with a finger on the screen
+	slot    int32               // the slot the events are about
+	primary int32               // the slot of this touch's first finger
+	most    int
+	down    bool
+	placed  bool
+	start   time.Time
+	dx, dy  int
+}
+
+func newTouchTracker(ax, ay absinfo) *touchTracker {
+	return &touchTracker{ax: ax, ay: ay, pos: map[int32]*[2]int32{}, active: map[int32]bool{}}
+}
+
+func (t *touchTracker) at(slot int32) *[2]int32 {
+	p := t.pos[slot]
+	if p == nil {
+		p = &[2]int32{-1, -1}
+		t.pos[slot] = p
+	}
+	return p
+}
+
+func (t *touchTracker) begin(slot int32, now time.Time) {
+	t.primary, t.most = slot, 0
+	t.down, t.placed, t.start = true, false, now
+}
+
+func (t *touchTracker) lift(now time.Time) (Tap, bool) {
+	if !t.down {
+		return Tap{}, false
+	}
+	t.down = false
+	if !t.placed {
+		return Tap{}, false
+	}
+	ux, uy := t.dx, t.dy
+	if p := t.at(t.primary); p[0] >= 0 && p[1] >= 0 {
+		ux, uy = scale(p[0], t.ax, PW), scale(p[1], t.ay, PH)
+	}
+	return Tap{X: t.dx, Y: t.dy, UpX: ux, UpY: uy, Hold: now.Sub(t.start), Fingers: max(1, t.most)}, true
+}
+
+func (t *touchTracker) feed(e inputEvent, now time.Time) (Tap, bool) {
+	switch {
+	case e.typ == evAbs && e.code == absMTSlot:
+		t.slot = e.val
+	case e.typ == evAbs && e.code == absMTTrack:
+		if e.val >= 0 {
+			if !t.down { // a new touch: this finger leads it
+				t.begin(t.slot, now)
+			}
+			t.active[t.slot] = true
+			t.most = max(t.most, len(t.active))
+		} else {
+			delete(t.active, t.slot)
+			if t.slot == t.primary {
+				return t.lift(now)
+			}
+		}
+	case e.typ == evAbs && (e.code == absMTX || e.code == absX):
+		t.at(t.slot)[0] = e.val
+	case e.typ == evAbs && (e.code == absMTY || e.code == absY):
+		t.at(t.slot)[1] = e.val
+	case e.typ == evKey && e.code == btnTouch:
+		if e.val == 1 && !t.down {
+			t.begin(t.slot, now)
+		} else if e.val == 0 {
+			return t.lift(now)
+		}
+	case e.typ == evSyn && t.down && !t.placed:
+		if p := t.at(t.primary); p[0] >= 0 && p[1] >= 0 {
+			t.dx, t.dy, t.placed = scale(p[0], t.ax, PW), scale(p[1], t.ay, PH), true
+		}
+	}
+	return Tap{}, false
 }
 
 // readPower signals each press of the power button across all input devices that report KEY_POWER.
