@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.4",
+    "date": "2026-12-01",
+    "items": [
+      "Finds your computer again by itself if its address changes, like after moving or a router restart",
+      "Fixes the Kindle's clock, Wi-Fi icon and other bits showing up over Desk Buddy",
+      "Fixes random taps in the Launcher, which could open apps or add favourites"
+    ]
+  },
+  {
     "version": "1.3",
     "date": "2026-11-12",
     "items": [
