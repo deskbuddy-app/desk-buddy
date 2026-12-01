@@ -23,13 +23,14 @@ const (
 	touchDev = "/dev/input/event1"
 	powerDev = "/dev/input/event0"
 
-	evSyn, evKey, evAbs = 0, 1, 3
-	absX, absY          = 0x00, 0x01
-	absMTSlot           = 0x2f
-	absMTX, absMTY      = 0x35, 0x36
-	absMTTrack          = 0x39
-	btnTouch            = 330
-	keyPower            = 116
+	evSyn, evKey, evAbs   = 0, 1, 3
+	synReport, synDropped = 0, 3
+	absX, absY            = 0x00, 0x01
+	absMTSlot             = 0x2f
+	absMTX, absMTY        = 0x35, 0x36
+	absMTTrack            = 0x39
+	btnTouch              = 330
+	keyPower              = 116
 
 	eviocgrab    = 0x40044590 // _IOW('E', 0x90, int)
 	eviocgabs    = 0x80184540 // _IOR('E', 0x40 + abs, struct input_absinfo)
@@ -521,13 +522,20 @@ type inputEvent struct {
 	val       int32
 }
 
+// readEvents reads the device's events, many per read: one read per event was slow enough
+// that a busy touchscreen could overflow the kernel's queue while the screen was redrawing.
 func readEvents(f *os.File, out func(inputEvent)) error {
-	buf := make([]byte, 16) // 32-bit struct input_event: timeval(8) + type(2) + code(2) + value(4)
+	const size = 16 // 32-bit struct input_event: timeval(8) + type(2) + code(2) + value(4)
+	buf := make([]byte, 64*size)
 	for {
-		if _, err := f.Read(buf); err != nil {
+		n, err := f.Read(buf)
+		if err != nil {
 			return err
 		}
-		out(inputEvent{binary.LittleEndian.Uint16(buf[8:]), binary.LittleEndian.Uint16(buf[10:]), int32(binary.LittleEndian.Uint32(buf[12:]))})
+		for i := 0; i+size <= n; i += size {
+			b := buf[i : i+size]
+			out(inputEvent{binary.LittleEndian.Uint16(b[8:]), binary.LittleEndian.Uint16(b[10:]), int32(binary.LittleEndian.Uint32(b[12:]))})
+		}
 	}
 }
 
@@ -578,6 +586,7 @@ func readTouch(taps chan<- Tap) {
 	}
 	log.Printf("touch: up to %d fingers", touchFingers)
 	tr := newTouchTracker(ax, ay)
+	tr.mt = okx && oky
 	err = readEvents(f, func(e inputEvent) {
 		if t, ok := tr.feed(e, time.Now()); ok {
 			taps <- t
@@ -591,13 +600,17 @@ func readTouch(taps chan<- Tap) {
 // can put a quick next touch in slot 1, and reading only slot 0 then reused the last touch's
 // position, so a fast swipe on the Deck became a tap (or a hold) on an app tile (issue #4).
 // Each slot keeps its own last position, since an unchanged coordinate isn't sent again.
+// With multi-touch positions, the plain ABS_X / ABS_Y are ignored: some Kindles send them for
+// other fingers on the lift (as KOReader notes, koreader#11910).
 type touchTracker struct {
 	ax, ay  absinfo
+	mt      bool                // the screen reports per-finger positions
 	pos     map[int32]*[2]int32 // each slot's last x, y (-1: not known yet)
 	active  map[int32]bool      // slots with a finger on the screen
 	slot    int32               // the slot the events are about
 	primary int32               // the slot of this touch's first finger
 	most    int
+	skip    bool // the kernel dropped events: ignore them until the next report
 	down    bool
 	placed  bool
 	start   time.Time
@@ -638,6 +651,24 @@ func (t *touchTracker) lift(now time.Time) (Tap, bool) {
 }
 
 func (t *touchTracker) feed(e inputEvent, now time.Time) (Tap, bool) {
+	// SYN_DROPPED: the kernel's queue overflowed (the screen was busy redrawing) and some of
+	// this touch's events are gone. Guessing would turn a swipe into a tap or a hold on
+	// whatever it started on (issue #4: the Deck opening apps by itself), so this touch is
+	// dropped too; the next one starts fresh.
+	if e.typ == evSyn && e.code == synDropped {
+		if t.down {
+			log.Println("touch: events dropped, ignoring this touch")
+		}
+		t.skip, t.down = true, false
+		clear(t.active)
+		return Tap{}, false
+	}
+	if t.skip {
+		if e.typ == evSyn && e.code == synReport {
+			t.skip = false
+		}
+		return Tap{}, false
+	}
 	switch {
 	case e.typ == evAbs && e.code == absMTSlot:
 		t.slot = e.val
@@ -654,9 +685,9 @@ func (t *touchTracker) feed(e inputEvent, now time.Time) (Tap, bool) {
 				return t.lift(now)
 			}
 		}
-	case e.typ == evAbs && (e.code == absMTX || e.code == absX):
+	case e.typ == evAbs && (e.code == absMTX || e.code == absX && !t.mt):
 		t.at(t.slot)[0] = e.val
-	case e.typ == evAbs && (e.code == absMTY || e.code == absY):
+	case e.typ == evAbs && (e.code == absMTY || e.code == absY && !t.mt):
 		t.at(t.slot)[1] = e.val
 	case e.typ == evKey && e.code == btnTouch:
 		if e.val == 1 && !t.down {
@@ -664,7 +695,7 @@ func (t *touchTracker) feed(e inputEvent, now time.Time) (Tap, bool) {
 		} else if e.val == 0 {
 			return t.lift(now)
 		}
-	case e.typ == evSyn && t.down && !t.placed:
+	case e.typ == evSyn && e.code == synReport && t.down && !t.placed:
 		if p := t.at(t.primary); p[0] >= 0 && p[1] >= 0 {
 			t.dx, t.dy, t.placed = scale(p[0], t.ax, PW), scale(p[1], t.ay, PH), true
 		}

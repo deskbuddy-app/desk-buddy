@@ -49,7 +49,9 @@ func (s *touchScript) up(slot int32) {
 func newScript() *touchScript {
 	a := absinfo{Min: 0, Max: int32(PW - 1)}
 	b := absinfo{Min: 0, Max: int32(PH - 1)}
-	return &touchScript{t: newTouchTracker(a, b), now: time.Unix(0, 0)}
+	tr := newTouchTracker(a, b)
+	tr.mt = true
+	return &touchScript{t: tr, now: time.Unix(0, 0)}
 }
 
 func TestTouchFollowsTheRightSlot(t *testing.T) {
@@ -91,5 +93,36 @@ func TestTouchTwoFingers(t *testing.T) {
 	s.up(1)
 	if len(s.taps) != 1 || s.taps[0].Fingers != 2 || s.taps[0].UpX != 100 {
 		t.Fatalf("taps %+v", s.taps)
+	}
+}
+
+func TestTouchIgnoresPlainXYOnLift(t *testing.T) {
+	s := newScript()
+	s.down(0, 1, 300, 300, true)
+	s.ev(evAbs, absX, 900) // another finger's plain position, sent with the lift
+	s.ev(evAbs, absY, 100)
+	s.up(0)
+	if len(s.taps) != 1 || s.taps[0].UpX != 300 || s.taps[0].UpY != 300 {
+		t.Fatalf("taps %+v", s.taps)
+	}
+}
+
+func TestTouchDroppedEventsNoTap(t *testing.T) {
+	s := newScript()
+	// a swipe whose movement the kernel dropped while the screen redrew
+	s.down(0, 1, 600, 500, true)
+	s.ev(evSyn, synDropped, 0)
+	s.ev(evAbs, absMTX, 300) // half a frame after the drop: ignored
+	s.syn()
+	s.now = s.now.Add(900 * time.Millisecond)
+	s.up(0)
+	if len(s.taps) != 0 {
+		t.Fatalf("a touch with dropped events became %+v", s.taps)
+	}
+	// the next touch is fine
+	s.down(0, 2, 400, 400, true)
+	s.up(0)
+	if len(s.taps) != 1 || s.taps[0].X != 400 {
+		t.Fatalf("taps after the drop %+v", s.taps)
 	}
 }
