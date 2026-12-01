@@ -9,6 +9,7 @@ package main
 // firmware), and whether Compact suits it.
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"strings"
@@ -90,15 +91,20 @@ func modelFromSerial(sn string) (kindleModel, bool) {
 var thisKindle = func() kindleModel {
 	b, err := os.ReadFile("/proc/usid")
 	if err != nil {
+		modelWhy = "no serial: " + err.Error()
 		return kindleModel{}
 	}
 	m, ok := modelFromSerial(string(b))
 	if !ok {
 		code := strings.TrimSpace(string(b))
-		log.Printf("unknown Kindle model code %q", code[:min(6, len(code))])
+		modelWhy = fmt.Sprintf("code %q", code[:min(6, len(code))]) // the model part only, not the whole serial
+		log.Printf("unknown Kindle model %s", modelWhy)
 	}
 	return m
 }()
+
+// modelWhy: why the model isn't known, for the info report.
+var modelWhy string
 
 // or: s, or else when s is empty.
 func or(s, alt string) string {

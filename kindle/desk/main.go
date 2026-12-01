@@ -326,7 +326,7 @@ func main() {
 	debug.SetGCPercent(50) // the Kindle has ~100 MB to spare
 	go func() {            // once: how many fingers the touchscreen follows and panel size (seen in GET /api/kindle/log)
 		time.Sleep(20 * time.Second)
-		client.report(fmt.Sprintf("info: %s, panel %dx%d (compact=%v, basic=%v), touchscreen follows up to %d fingers", or(thisKindle.Name, "unknown model"), cw, ch, compactMode, isBasicKindle, touchFingers))
+		client.report(fmt.Sprintf("info: %s, panel %dx%d (compact=%v, basic=%v), touchscreen follows up to %d fingers", or(thisKindle.Name, "unknown model ("+modelWhy+")"), cw, ch, compactMode, isBasicKindle, touchFingers))
 	}()
 	dir := filepath.Dir(*confPath)
 	configPath = *confPath
