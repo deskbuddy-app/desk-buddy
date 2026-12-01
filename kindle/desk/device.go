@@ -461,22 +461,41 @@ func setFrontLight(n int) {
 
 func clearScreen() { exec.Command(fbinkBin, "-q", "-c", "-f").Run() }
 
-// pauseKindleUI freezes the Kindle's own UI processes (both older cvm and newer 2022/2024
-// kppMainApp / mesquite / webreader) so they cannot draw over Desk Buddy.
+// kindleUI: the Kindle's own UI processes (older cvm, newer 2022/2024 kppMainApp / mesquite /
+// webreader) and its window manager, awesome, which keeps refreshing the clock from firmware
+// 5.7.2 even with the top bar hidden (as KOReader found; issue #5).
+var kindleUI = []string{"cvm", "kppMainApp", "mesquite", "webreader", "awesome"}
+
+func signalKindleUI(sig string) { exec.Command("killall", append([]string{sig}, kindleUI...)...).Run() }
+
+// statusbarJob: newer firmware runs the top bar as its own service, which draws even when
+// pillow is told to hide it (KOReader: PW4 / PW6, firmware 5.17–5.19).
+func statusbarJob() bool {
+	_, err := os.Stat("/etc/upstart/statusbar.conf")
+	return err == nil
+}
+
+// pauseKindleUI freezes the Kindle's own UI so it cannot draw over Desk Buddy.
 func pauseKindleUI() {
 	if _, err := os.Stat("/mnt/us"); err != nil {
 		return
 	}
 	exec.Command("lipc-set-prop", "com.lab126.pillow", "disableEnablePillow", "disable").Run()
-	exec.Command("killall", "-STOP", "cvm", "kppMainApp", "mesquite", "webreader").Run()
+	if statusbarJob() {
+		exec.Command("stop", "statusbar").Run()
+	}
+	signalKindleUI("-STOP")
 }
 
-// resumeKindleUI wakes the Kindle's own UI processes when leaving Desk Buddy.
+// resumeKindleUI wakes the Kindle's own UI when leaving Desk Buddy.
 func resumeKindleUI() {
 	if _, err := os.Stat("/mnt/us"); err != nil {
 		return
 	}
-	exec.Command("killall", "-CONT", "cvm", "kppMainApp", "mesquite", "webreader").Run()
+	signalKindleUI("-CONT")
+	if statusbarJob() {
+		exec.Command("start", "statusbar").Run()
+	}
 	exec.Command("lipc-set-prop", "com.lab126.pillow", "disableEnablePillow", "enable").Run()
 }
 
