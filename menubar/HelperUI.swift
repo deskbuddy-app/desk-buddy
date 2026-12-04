@@ -24,6 +24,9 @@ final class HelperModel: ObservableObject {
     // Home: the Kindle at a glance (from /api/desk and /api/kindle/status, every 10 s while open)
     @Published var showing = ""        // "Mac list"
     @Published var kindleLine = ""     // "86% · charging · seen just now"
+    @Published var kindleBattery: Int? = nil
+    @Published var kindleCharging = false
+    @Published var kindleAgo = ""      // "just now", "5 min ago", "at 19:59"
     @Published var kindleSeen = true   // checked in within 10 minutes
     @Published var kindleOnline = false // checked in within the last ~3 minutes (Home's badge)
     @Published var kindleUpdate = false // an update is downloaded, waiting for a tap on the Kindle
@@ -65,7 +68,14 @@ final class HelperModel: ObservableObject {
             tasks[k].kids = tasks.filter { $0.parent == tasks[k].id }.count
         }
     }
-    @Published var needs: [String] = [] // things that need the user, shown at the top of Home
+    // things that need the user, shown at the top of Home, each with what to do about it
+    struct Need: Hashable {
+        let text: String
+        var button = "", act = "" // act: a section to open, "resume" or "recheck"
+    }
+    @Published var needs: [Need] = []
+    @Published var dismissed: Set<String> = [] // closed ones (until the app restarts, or the text changes)
+    var onRecheck: () -> Void = {}
     // Kindle: its settings (backend ones, and the Kindle's own; nil = this Kindle can't sync them yet)
     @Published var settings: [String: Any] = [:]
     @Published var kindleSettings: [String: Any]? = nil
@@ -645,7 +655,8 @@ struct HelperWindow: View {
                 }
                 .padding(.trailing, 14)
             }
-            .frame(maxWidth: .infinity).frame(height: 38)
+            // centred on the window's close / minimise / zoom buttons (16 pt from the top), not the bar
+            .frame(maxWidth: .infinity).frame(height: 32).frame(height: 38, alignment: .top)
             Rectangle().fill(c.line).frame(height: 1)
             HStack(spacing: 0) {
                 sidebar(c)
@@ -664,7 +675,7 @@ struct HelperWindow: View {
     }
 
     func sidebar(_ c: Ink) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: collapsed ? 4 : 0) {
             ForEach(Self.sections, id: \.id) { s in
                 let on = model.section == s.id
                 let count = badge(s.id)
@@ -684,10 +695,13 @@ struct HelperWindow: View {
                         }
                     }
                     .foregroundColor(on ? c.paper : c.ink)
-                    .padding(.horizontal, collapsed ? 0 : 12).frame(maxWidth: .infinity).frame(height: 30)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(on ? c.ink : c.paper))
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, collapsed ? 0 : 12)
+                    .frame(width: collapsed ? 34 : nil, height: collapsed ? 34 : 30) // folded: square tiles
+                    .frame(maxWidth: collapsed ? nil : .infinity)
+                    .background(RoundedRectangle(cornerRadius: collapsed ? 8 : 6).fill(on ? c.ink : sideHover == s.id ? c.hover : c.paper))
+                    .padding(.horizontal, collapsed ? 0 : 8)
                     .contentShape(Rectangle())
+                    .onHover { sideHover = $0 ? s.id : (sideHover == s.id ? nil : sideHover) }
                 }
                 .buttonStyle(.plain)
                 .help(s.name + " · " + s.hint)
@@ -701,6 +715,8 @@ struct HelperWindow: View {
     }
 
     @State private var newTask = ""
+    @FocusState private var newFocus: Bool
+    @State private var sideHover: String? = nil
 
     static let alert = Color(red: 0.88, green: 0.27, blue: 0.22)
 
@@ -943,13 +959,34 @@ struct HelperWindow: View {
     // delete); a small line about the Kindle; anything that needs you on top.
     @ViewBuilder var homePane: some View {
         let c = Ink(scheme: scheme)
-        ForEach(model.needs, id: \.self) { n in
-            HStack(alignment: .top, spacing: 8) {
+        ForEach(model.needs.filter { !model.dismissed.contains($0.text) }, id: \.self) { n in
+            HStack(alignment: .center, spacing: 8) {
                 Image(systemName: "exclamationmark.circle.fill").font(.system(size: 12)).foregroundColor(c.paper)
-                Text(n).font(KD.font(12, bold: true)).foregroundColor(c.paper).fixedSize(horizontal: false, vertical: true)
-                Spacer()
+                Text(n.text).font(KD.font(12, bold: true)).foregroundColor(c.paper).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                if !n.button.isEmpty {
+                    Button {
+                        switch n.act {
+                        case "resume": model.onPause(false)
+                        case "recheck": model.onRecheck()
+                        default: model.section = n.act
+                        }
+                    } label: {
+                        Text(n.button).font(KD.font(12, bold: true)).foregroundColor(c.ink)
+                            .padding(.horizontal, 10).frame(height: 24)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(c.paper))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).fixedSize()
+                }
+                Button { withAnimation(.easeOut(duration: 0.15)) { _ = model.dismissed.insert(n.text) } } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundColor(c.paper.opacity(0.75))
+                        .frame(width: 22, height: 22).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help("Hide this").accessibilityLabel("Hide this")
             }
-            .padding(10).background(RoundedRectangle(cornerRadius: 6).fill(c.ink)).padding(.bottom, 8)
+            .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6).frame(minHeight: 36)
+            .background(RoundedRectangle(cornerRadius: 6).fill(c.ink)).padding(.bottom, 8)
         }
         HStack(alignment: .firstTextBaseline) {
             Text(model.showing.isEmpty ? "Tasks" : model.showing.prefix(1).uppercased() + model.showing.dropFirst())
@@ -957,22 +994,50 @@ struct HelperWindow: View {
             Spacer()
             Text(model.tasksLine).font(KD.font(12)).foregroundColor(c.grey)
         }
-        HStack(spacing: 8) {
-            Text(model.kindleLine.isEmpty ? "On the Kindle now" : "On the Kindle now · " + model.kindleLine)
-                .font(KD.font(11)).foregroundColor(c.grey)
-            if !model.kindleLine.isEmpty { // green while the Kindle is in touch
-                Badge(text: model.kindleOnline ? "Kindle connected" : "Kindle offline", ok: model.kindleOnline)
+        // the Kindle in one glance: a dot (green while it's in touch), when it was last seen if
+        // not, and its battery
+        HStack(spacing: 6) {
+            if model.kindleLine.isEmpty {
+                Text("No Kindle yet").font(KD.font(12)).foregroundColor(c.grey)
+            } else {
+                Circle().fill(model.kindleOnline ? Badge.green : c.grey.opacity(0.6)).frame(width: 7, height: 7)
+                Text(model.kindleOnline ? "Kindle connected" : "Kindle offline · seen " + model.kindleAgo)
+                    .font(KD.font(12, bold: model.kindleOnline)).foregroundColor(model.kindleOnline ? c.ink : c.grey)
+                if let b = model.kindleBattery {
+                    Text("·").font(KD.font(12)).foregroundColor(c.grey)
+                    Image(systemName: model.kindleCharging ? "battery.100.bolt" : b > 85 ? "battery.100" : b > 60 ? "battery.75" : b > 35 ? "battery.50" : b > 12 ? "battery.25" : "battery.0")
+                        .font(.system(size: 12)).foregroundColor(c.grey)
+                    Text("\(b)%").font(KD.font(12)).foregroundColor(c.grey)
+                }
             }
         }
-        .padding(.top, 2)
-        HStack(spacing: 10) {
+        .padding(.top, 4)
+        // a field like the ones in Things or Reminders: a plus, the text, and Add once there's
+        // something to add (Enter works too)
+        let typed = !newTask.trimmingCharacters(in: .whitespaces).isEmpty
+        HStack(spacing: 8) {
+            Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundColor(newFocus ? c.ink : c.grey)
+                .frame(width: 20)
             TextField("Add a task", text: $newTask)
                 .textFieldStyle(.plain).font(KD.font(14)).foregroundColor(c.ink)
-                .padding(.vertical, 6).overlay(Rectangle().fill(c.ink).frame(height: 1), alignment: .bottom)
-                .onSubmit(addTask)
-            Pill(title: "Add", solid: true, action: addTask)
+                .focused($newFocus)
+                .onSubmit { addTask(); newFocus = true }
+                .onExitCommand { newTask = ""; newFocus = false }
+            if typed {
+                Button(action: addTask) {
+                    Text("Add").font(KD.font(12, bold: true)).foregroundColor(c.paper)
+                        .padding(.horizontal, 12).frame(height: 24)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(c.ink))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help("Add (or press Enter)")
+            }
         }
-        .padding(.top, 14).padding(.bottom, 6)
+        .padding(.leading, 6).padding(.trailing, 5).frame(height: 36)
+        .background(RoundedRectangle(cornerRadius: 8).fill(c.hover))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(newFocus ? c.ink : c.line, lineWidth: newFocus ? 1.5 : 1))
+        .contentShape(Rectangle()).onTapGesture { newFocus = true }
+        .padding(.top, 14).padding(.bottom, 8)
         if model.tasks.isEmpty {
             Text("No tasks yet. Add one above.").font(KD.font(13)).foregroundColor(c.grey).padding(.top, 10)
         }
@@ -985,6 +1050,7 @@ struct HelperWindow: View {
                 }
             }
         }
+        .background(ScrollFinder { autoScroll.view = $0 })
         .coordinateSpace(name: "tasks")
         .onPreferenceChange(RowFrames.self) { rowFrames = $0 }
         .overlay(alignment: .topLeading) { dragOverlay(c) }
@@ -1010,6 +1076,7 @@ struct HelperWindow: View {
     @State private var dragEnded = Date.distantPast // a click right after a drag isn't an edit
     @State private var rowFrames: [Int: CGRect] = [:]
     @State private var escMonitor: Any? = nil
+    @State private var autoScroll = AutoScroll()
     @State private var addingSub: Int? = nil
     @FocusState private var subFocus: Bool
     @State private var subText = ""
@@ -1024,6 +1091,10 @@ struct HelperWindow: View {
                     drag = TaskDrag(id: t.id, block: block, grab: v.startLocation.y - f.minY, y: v.location.y, dx: 0)
                     model.dragging = true
                     hovered = nil
+                    autoScroll.start { moved in // the list scrolled under a still mouse
+                        drag?.y += moved
+                        if let d = drag { drag?.to = dropFor(d) }
+                    }
                     escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
                         if e.keyCode == 53 { // Esc
                             dragCancelled = true
@@ -1048,6 +1119,7 @@ struct HelperWindow: View {
     }
 
     func endDrag() {
+        autoScroll.stop()
         if let m = escMonitor { NSEvent.removeMonitor(m) }
         escMonitor = nil
         if drag != nil { dragEnded = Date() }
@@ -1202,7 +1274,7 @@ struct HelperWindow: View {
                 .frame(minHeight: t.sub ? 26 : 30)
                 .padding(.vertical, t.sub ? 2 : 3).padding(.horizontal, 6)
                 .background(RoundedRectangle(cornerRadius: 6).fill(hovered == t.id || editing == t.id ? c.hover : Color.clear))
-                Rectangle().fill(c.line).frame(height: 1)
+                .padding(.vertical, 1)
             }
         }
         .opacity(lifted ? 0.35 : 1)
@@ -1379,6 +1451,49 @@ struct HelperWindow: View {
 
 // A drop over a task row: the top third means "before this task", the rest "into its group"
 // (for a top-level task; on a subtask it's always "before").
+// AutoScroll: while a task is dragged near the top or bottom of the window's list, scroll it,
+// faster the closer the mouse is to the edge, and tell the drag how far (points, down = +).
+final class AutoScroll {
+    weak var view: NSScrollView?
+    private var timer: Timer?
+    func start(_ moved: @escaping (CGFloat) -> Void) {
+        stop()
+        timer = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self] _ in
+            guard let sv = self?.view, let win = sv.window, let doc = sv.documentView else { return }
+            let clip = sv.contentView
+            let p = clip.convert(win.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
+            let b = clip.bounds, edge: CGFloat = 48
+            let fromTop = clip.isFlipped ? p.y - b.minY : b.maxY - p.y
+            let fromBottom = b.height - fromTop
+            var step: CGFloat = 0 // down = +
+            if fromTop < edge { step = -min(16, (edge - fromTop) / 3 + 1) }
+            if fromBottom < edge { step = min(16, (edge - fromBottom) / 3 + 1) }
+            if step == 0 { return }
+            let maxY = max(0, doc.frame.height - b.height)
+            let now = clip.isFlipped ? b.minY : maxY - b.minY // how far down it's scrolled
+            let next = min(maxY, max(0, now + step))
+            if next == now { return }
+            clip.scroll(to: NSPoint(x: b.minX, y: clip.isFlipped ? next : maxY - next))
+            sv.reflectScrolledClipView(clip)
+            moved(next - now)
+        }
+    }
+    func stop() { timer?.invalidate(); timer = nil }
+}
+
+// ScrollFinder hands over the NSScrollView around the view it's put in.
+struct ScrollFinder: NSViewRepresentable {
+    let found: (NSScrollView?) -> Void
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async { found(v.enclosingScrollView) }
+        return v
+    }
+    func updateNSView(_ v: NSView, context: Context) {
+        DispatchQueue.main.async { found(v.enclosingScrollView) }
+    }
+}
+
 // each task row's frame in the list, for working out where a dragged task lands
 struct RowFrames: PreferenceKey {
     static var defaultValue: [Int: CGRect] = [:]

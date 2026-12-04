@@ -771,21 +771,24 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         parts.append(ago < 180 ? "seen just now" : ago < 3600 ? "seen \(Int(ago / 60)) min ago" : "last seen \(App.hm(at))")
         if let v = k["version"] as? String, !v.isEmpty { parts.append("version " + v) }
         model.kindleLine = parts.joined(separator: " · ")
+        model.kindleBattery = (k["battery"] as? Int).flatMap { $0 >= 0 ? $0 : nil }
+        model.kindleCharging = (k["charging"] as? Bool) == true
+        model.kindleAgo = ago < 180 ? "just now" : ago < 3600 ? "\(Int(ago / 60)) min ago" : "at \(App.hm(at))"
         model.kindleUpdate = (k["up_to_date"] as? Bool) == false && !((k["sha"] as? String) ?? "").isEmpty
         updateNeeds()
     }
 
     // What needs the user, at the top of Home
     func updateNeeds() {
-        var n: [String] = []
-        if model.kindleUpdate { n.append("A new Desk Buddy version is ready: on the Kindle, tap Update (or Settings › Updates).") }
+        var n: [HelperModel.Need] = []
+        if model.kindleUpdate { n.append(.init(text: "A new Desk Buddy version is ready: on the Kindle, tap Update (or Settings › Updates).", button: "Kindle", act: "kindle")) }
         if !model.kindleSeen, let at = kindleStatus["at"] as? Double {
-            n.append("The Kindle hasn't checked in since \(App.hm(at)). Is it on, and on the Wi-Fi?")
+            n.append(.init(text: "The Kindle hasn't checked in since \(App.hm(at)). Is it on, and on the Wi-Fi?", button: "Check again", act: "recheck"))
         }
         for p in model.perms where p.status.hasPrefix("Not allowed") {
-            n.append("macOS isn't allowing “\(p.title)”: see Permissions.")
+            n.append(.init(text: "macOS isn't allowing “\(p.title)”.", button: "Permissions", act: "permissions"))
         }
-        if paused { n.append("The helper is paused: the Kindle won't follow this Mac. Turn it on in This Mac.") }
+        if paused { n.append(.init(text: "The helper is paused: the Kindle won't follow this Mac.", button: "Resume", act: "resume")) }
         model.needs = n
     }
 
@@ -923,6 +926,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 default: break
                 }
             }
+            model.onRecheck = { [weak self] in self?.refreshHome() }
             model.onChime = { [weak self] on in
                 self?.model.chime = on
                 self?.backend.post("/api/pomodoro", ["action": "sound", "on": on])
