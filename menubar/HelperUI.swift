@@ -1468,20 +1468,22 @@ struct HelperWindow: View {
     @ViewBuilder func finishedBar(_ c: Ink) -> some View {
         let finished = model.tasks.filter { !$0.sub && $0.done }.count
         if finished > 0 || hideDone {
-            HStack(spacing: 14) {
-                QuietButton(title: hideDone ? "Show finished (\(finished))" : "Hide finished") { withAnimation(.easeOut(duration: 0.2)) { hideDone.toggle() } }
+            HStack(spacing: 6) {
+                SmallButton(icon: hideDone ? "eye" : "eye.slash", title: hideDone ? "Show finished (\(finished))" : "Hide finished") {
+                    withAnimation(.easeOut(duration: 0.2)) { hideDone.toggle() }
+                }
                 if finished > 0 {
                     if confirmClear {
-                        Text("Clear \(finished) finished?").font(KD.font(12, bold: true)).foregroundColor(c.ink)
-                        QuietButton(title: "Yes", strong: true) { confirmClear = false; model.onTask("clear", 0, "") }
-                        QuietButton(title: "No") { confirmClear = false }
+                        Text("Clear \(finished) finished for good?").font(KD.font(12, bold: true)).foregroundColor(c.ink).padding(.leading, 6)
+                        SmallButton(icon: "trash", title: "Clear", solid: true) { confirmClear = false; model.onTask("clear", 0, "") }
+                        SmallButton(title: "Cancel") { confirmClear = false }
                     } else {
-                        QuietButton(title: "Clear finished") { confirmClear = true }
+                        SmallButton(icon: "trash", title: "Clear finished") { confirmClear = true }
                     }
                 }
                 Spacer()
             }
-            .padding(.leading, 8).padding(.top, 6)
+            .padding(.top, 6)
         }
     }
 
@@ -1761,6 +1763,31 @@ struct ScrollFinder: NSViewRepresentable {
     }
     func updateNSView(_ v: NSView, context: Context) {
         DispatchQueue.main.async { found(v.enclosingScrollView) }
+    }
+}
+
+// SmallButton: a small rounded button for actions under the list: a soft fill (a bit
+// stronger on hover), or solid ink for the one that does it
+struct SmallButton: View {
+    @Environment(\.colorScheme) var scheme
+    var icon = ""
+    let title: String
+    var solid = false
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        let c = Ink(scheme: scheme)
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if !icon.isEmpty { Image(systemName: icon).font(.system(size: 10, weight: .semibold)) }
+                Text(title).font(KD.font(12, bold: true))
+            }
+            .foregroundColor(solid ? c.paper : hover ? c.ink : c.grey)
+            .padding(.horizontal, 10).frame(height: 26)
+            .background(RoundedRectangle(cornerRadius: 6).fill(solid ? c.ink : hover ? c.raised : c.hover))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { hover = $0 }
     }
 }
 
