@@ -1030,7 +1030,7 @@ struct HelperWindow: View {
         // a field like the ones in Things or Reminders: a plus, the text, and Add once there's
         // something to add (Enter works too)
         let typed = !newTask.trimmingCharacters(in: .whitespaces).isEmpty
-        HStack(spacing: 8) {
+        HStack(spacing: 10) { // its text lines up with the tasks'
             Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundColor(newFocus ? c.ink : c.grey)
                 .frame(width: 20)
             TextField("Add a task", text: $newTask)
@@ -1060,7 +1060,7 @@ struct HelperWindow: View {
                 .buttonStyle(.plain).help("Add (or press Enter)")
             }
         }
-        .padding(.leading, 6).padding(.trailing, 5).frame(height: 36)
+        .padding(.leading, 8).padding(.trailing, 6).frame(height: 36)
         .background(RoundedRectangle(cornerRadius: 8).fill(c.hover))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(newFocus ? c.ink : c.line, lineWidth: newFocus ? 1.5 : 1))
         .contentShape(Rectangle()).onTapGesture { newFocus = true }
@@ -1335,7 +1335,8 @@ struct HelperWindow: View {
                     .frame(width: t.sub ? 0 : 54, alignment: .trailing) // subtasks never have one
                 }
                 .frame(minHeight: t.sub ? 26 : 30)
-                .padding(.vertical, t.sub ? 2 : 3).padding(.horizontal, 6)
+                .padding(.vertical, t.sub ? 2 : 3)
+                .padding(.leading, 8).padding(.trailing, 9) // the same space at the sides as above and below the tick and the badge
                 .background(RoundedRectangle(cornerRadius: 6).fill(hovered == t.id || editing == t.id ? c.hover : Color.clear))
                 .padding(.vertical, 1)
             }

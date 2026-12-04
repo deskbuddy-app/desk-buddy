@@ -40,7 +40,7 @@ select{font:inherit;font-weight:700;font-size:12px;height:26px;padding:0 6px;bor
 input[type=text]{font:inherit;font-size:14px;border:0;border-bottom:1px solid var(--ink);background:none;color:var(--ink);padding:6px 1px;outline:none;width:100%;user-select:text}
 .add{display:flex;gap:10px;align-items:center;margin:14px 0 6px}
 /* Add a task: a field like the ones in Things or Reminders */
-.addbox{display:flex;align-items:center;gap:8px;height:36px;padding:0 5px 0 8px;margin:14px 0 8px;border-radius:8px;background:var(--hover);border:1px solid var(--line);cursor:text}
+.addbox{display:flex;align-items:center;gap:8px;height:36px;padding:0 6px 0 10px;margin:14px 0 8px;border-radius:8px;background:var(--hover);border:1px solid var(--line);cursor:text}
 .addbox:focus-within{border-color:var(--ink);box-shadow:0 0 0 .5px var(--ink)}
 .addbox .plus{width:20px;text-align:center;color:var(--grey);font-size:16px;font-weight:700;line-height:1}.addbox:focus-within .plus{color:var(--ink)}
 .addbox input[type=text]{border:0;padding:0;height:34px;flex:1}
@@ -48,7 +48,7 @@ input[type=text]{font:inherit;font-size:14px;border:0;border-bottom:1px solid va
 .addbox .go{border:0;background:var(--ink);color:var(--paper);font-weight:700;font-size:12px;height:24px;padding:0 12px;border-radius:5px;cursor:pointer}
 /* tasks: no dividers, a rounded hover (like Notion) */
 #tasklist{position:relative}
-.task{display:flex;align-items:center;gap:10px;padding:6px 6px;margin:1px 0;border-radius:6px;position:relative;touch-action:none}
+.task{display:flex;align-items:center;gap:10px;padding:6px 9px 6px 8px;margin:1px 0;border-radius:6px;position:relative;touch-action:none}
 .task.sub{margin-left:30px}
 .task:hover{background:var(--hover)}
 .task.lifted{opacity:.35}
