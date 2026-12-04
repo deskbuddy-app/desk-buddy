@@ -1306,6 +1306,7 @@ struct HelperWindow: View {
                     }
                     .frame(width: 72, alignment: .trailing)
                     .opacity(show ? 1 : 0).allowsHitTesting(show)
+                    ZStack(alignment: .trailing) { // a fixed slot on every row, so the buttons line up
                     if !t.sub && t.kids > 0 { // fold / unfold its subtasks
                         let kids = model.tasks.filter { $0.parent == t.id }
                         let folded = foldedIDs.contains(t.id)
@@ -1324,6 +1325,8 @@ struct HelperWindow: View {
                         .help(folded ? "Show its subtasks" : "Hide its subtasks")
                         .accessibilityLabel(folded ? "Show its subtasks" : "Hide its subtasks")
                     }
+                    }
+                    .frame(width: 54, alignment: .trailing)
                 }
                 .frame(minHeight: t.sub ? 26 : 30)
                 .padding(.vertical, t.sub ? 2 : 3).padding(.horizontal, 6)
