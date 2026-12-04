@@ -1073,6 +1073,7 @@ struct HelperWindow: View {
                 .font(KD.font(20, bold: true)).foregroundColor(c.ink)
             Spacer()
             Text(model.tasksLine).font(KD.font(12)).foregroundColor(c.grey)
+            if !model.tasks.isEmpty { HelpButton() } // how to use the list: mouse and keys
         }
         // the Kindle in one glance: a dot (green while it's in touch), when it was last seen if
         // not, and its battery
@@ -1153,10 +1154,7 @@ struct HelperWindow: View {
         .padding(.bottom, 8)
         finishedBar(c)
             .padding(.bottom, 28) // room to drop at the very end
-        if !model.tasks.isEmpty {
-            Text("Click a task to rename it; drag to move it (right: into the group above, left: out). Keys: ↑ ↓ pick a task, Space ticks, Return renames, ⌘↑ ⌘↓ move, Tab / ⇧Tab group, ⌫ deletes, ⌘Z undoes it. Right-click for more.")
-                .font(KD.font(11)).foregroundColor(c.grey).fixedSize(horizontal: false, vertical: true)
-        }
+
     }
 
     // Moving tasks, like Notion: press on a row and drag. A copy follows the mouse, a line shows
@@ -1763,6 +1761,53 @@ struct ScrollFinder: NSViewRepresentable {
     }
     func updateNSView(_ v: NSView, context: Context) {
         DispatchQueue.main.async { found(v.enclosingScrollView) }
+    }
+}
+
+// HelpButton: a round "?" that opens how to use the task list, mouse and keys
+struct HelpButton: View {
+    @Environment(\.colorScheme) var scheme
+    @State private var open = false
+    @State private var hover = false
+    static let rows: [(String, String)] = [
+        ("Click", "Rename a task"),
+        ("Drag", "Move it · right: into the group above · left: out"),
+        ("Right-click", "More"),
+        ("↑  ↓", "Pick a task"),
+        ("Space", "Tick it"),
+        ("Return", "Rename it"),
+        ("⌘↑  ⌘↓", "Move it"),
+        ("Tab  ⇧Tab", "Into the group above · out of it"),
+        ("⌫", "Delete it"),
+        ("⌘Z", "Undo a delete"),
+        ("Esc", "Let go of the task"),
+    ]
+    var body: some View {
+        let c = Ink(scheme: scheme)
+        Button { open.toggle() } label: {
+            Text("?").font(KD.font(12, bold: true)).foregroundColor(hover || open ? c.ink : c.grey)
+                .frame(width: 20, height: 20)
+                .background(Circle().fill(hover || open ? c.raised : c.hover))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain).onHover { hover = $0 }
+        .help("How to use the list").accessibilityLabel("How to use the list")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Using the list").font(KD.font(13, bold: true)).foregroundColor(c.ink).padding(.bottom, 2)
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 7) {
+                    ForEach(Self.rows, id: \.0) { r in
+                        GridRow {
+                            Text(r.0).font(KD.font(12, bold: true)).foregroundColor(c.ink)
+                                .padding(.horizontal, 6).frame(height: 20)
+                                .background(RoundedRectangle(cornerRadius: 4).fill(c.hover))
+                            Text(r.1).font(KD.font(12)).foregroundColor(c.grey)
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
     }
 }
 
