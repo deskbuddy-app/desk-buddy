@@ -656,8 +656,8 @@ struct HelperWindow: View {
                 }
                 .padding(.trailing, 14)
             }
-            // centred on the window's close / minimise / zoom buttons (16 pt from the top), not the bar
-            .frame(maxWidth: .infinity).frame(height: 32).frame(height: 38, alignment: .top)
+            // 32 pt, like a Mac title bar: centred on the window's close / minimise / zoom buttons
+            .frame(maxWidth: .infinity).frame(height: 32)
             Rectangle().fill(c.line).frame(height: 1)
             HStack(spacing: 0) {
                 sidebar(c)
@@ -1328,7 +1328,7 @@ struct HelperWindow: View {
                         .accessibilityLabel(folded ? "Show its subtasks" : "Hide its subtasks")
                     }
                     }
-                    .frame(width: 54, alignment: .trailing)
+                    .frame(width: t.sub ? 0 : 54, alignment: .trailing) // subtasks never have one
                 }
                 .frame(minHeight: t.sub ? 26 : 30)
                 .padding(.vertical, t.sub ? 2 : 3).padding(.horizontal, 6)

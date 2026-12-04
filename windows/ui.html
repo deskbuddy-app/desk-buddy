@@ -262,7 +262,7 @@ function homePage() {
     return `<div class="task${t.done ? " done" : ""}${sub ? " sub" : ""}" data-id="${t.id}" data-sub="${sub ? 1 : 0}" data-kids="${n}">
 <span class="grip" title="Drag to move">⋮⋮</span><button class="tick" title="${t.done ? "Mark not done" : "Done"}" data-a="toggle">${t.done ? "✓" : ""}</button>
 <span class="tx" title="Click to edit">${esc(t.text)}</span><span class="fill"></span>${t.pinned ? `<span title="Now working on">📌</span>` : ""}
-<span class="acts">${sub ? "" : `<button class="ic" data-a="addsub" title="Add a subtask">＋</button>`}<button class="ic" data-a="pin" title="${t.pinned ? "Unpin" : "Pin to the Kindle"}">${t.pinned ? "Unpin" : "Pin"}</button><button class="ic" data-a="del" title="Delete">✕</button></span><span class="foldslot">${pill}</span></div>`;
+<span class="acts">${sub ? "" : `<button class="ic" data-a="addsub" title="Add a subtask">＋</button>`}<button class="ic" data-a="pin" title="${t.pinned ? "Unpin" : "Pin to the Kindle"}">${t.pinned ? "Unpin" : "Pin"}</button><button class="ic" data-a="del" title="Delete">✕</button></span>${sub ? "" : `<span class="foldslot">${pill}</span>`}</div>`;
   };
   const rows = top.map((t) => { const ks = kids(t.id); return trow(t, false, ks) + (foldedTasks.has(t.id) ? "" : ks.map((k) => trow(k, true, [])).join("")); }).join("");
   // what needs you, each with what to do about it
