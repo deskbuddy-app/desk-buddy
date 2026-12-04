@@ -1368,13 +1368,6 @@ struct HelperWindow: View {
                             }
                             .help("Click to edit")
                     }
-                    if !t.notes.isEmpty && noteOpen != t.id { // it has a note: click to read it
-                        Button { openNote(t) } label: {
-                            Image(systemName: "text.alignleft").font(.system(size: 10, weight: .semibold)).foregroundColor(c.grey)
-                                .frame(width: 18, height: 18).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).help(t.notes).accessibilityLabel("Note")
-                    }
                     // the row's buttons, on hover (a pinned task keeps its pin showing, filled, in the
                     // same place: click it to unpin), then the subtask count. Buttons and count are
                     // the same height and 2 pt apart, and the row has the same space around them on
@@ -1385,8 +1378,9 @@ struct HelperWindow: View {
                             RowIcon(symbol: "plus", help: "Add a subtask") { startSub(t.id) }
                                 .opacity(show ? 1 : 0).allowsHitTesting(show)
                         }
-                        RowIcon(symbol: "text.alignleft", help: t.notes.isEmpty ? "Add a note (the Kindle shows it under the task)" : "Edit the note") { openNote(t) }
-                            .opacity(show ? 1 : 0).allowsHitTesting(show)
+                        // a task with a note keeps this showing, lighter, in the same place
+                        RowIcon(symbol: "text.alignleft", help: t.notes.isEmpty ? "Add a note (the Kindle shows it under the task)" : t.notes) { openNote(t) }
+                            .opacity(show ? 1 : t.notes.isEmpty ? 0 : 0.5).allowsHitTesting(show || !t.notes.isEmpty)
                         if !t.sub {
                             RowIcon(symbol: t.pinned ? "pin.fill" : "pin", on: t.pinned,
                                     help: t.pinned ? "Pinned: the Kindle shows it as “Now working on”. Click to unpin." : "Pin: the Kindle shows it as “Now working on”") { model.onTask("pin", t.id, "") }
