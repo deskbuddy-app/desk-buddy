@@ -1297,16 +1297,20 @@ struct HelperWindow: View {
                             }
                             .help("Click to edit")
                     }
-                    if t.pinned {
-                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundColor(c.ink).help("Pinned: “Now working on” on the Kindle")
+                    // the row's buttons, on hover; a pinned task keeps its pin showing, filled, in
+                    // the same place (click it to unpin)
+                    HStack(spacing: 2) {
+                        if !t.sub {
+                            RowIcon(symbol: "plus", help: "Add a subtask") { startSub(t.id) }
+                                .opacity(show ? 1 : 0).allowsHitTesting(show)
+                            RowIcon(symbol: t.pinned ? "pin.fill" : "pin", on: t.pinned,
+                                    help: t.pinned ? "Pinned: the Kindle shows it as “Now working on”. Click to unpin." : "Pin: the Kindle shows it as “Now working on”") { model.onTask("pin", t.id, "") }
+                                .opacity(show || t.pinned ? 1 : 0).allowsHitTesting(show || t.pinned)
+                        }
+                        RowIcon(symbol: "trash", help: "Delete") { model.onTask("delete", t.id, "") }
+                            .opacity(show ? 1 : 0).allowsHitTesting(show)
                     }
-                    HStack(spacing: 0) {
-                        if !t.sub { iconButton("plus", "Add a subtask", c) { startSub(t.id) } }
-                        if !t.sub { iconButton(t.pinned ? "pin.slash" : "pin", t.pinned ? "Unpin" : "Pin to the Kindle", c) { model.onTask("pin", t.id, "") } }
-                        iconButton("trash", "Delete", c) { model.onTask("delete", t.id, "") }
-                    }
-                    .frame(width: 72, alignment: .trailing)
-                    .opacity(show ? 1 : 0).allowsHitTesting(show)
+                    .frame(width: 80, alignment: .trailing)
                     ZStack(alignment: .trailing) { // a fixed slot on every row, so the buttons line up
                     if !t.sub && t.kids > 0 { // fold / unfold its subtasks
                         let kids = model.tasks.filter { $0.parent == t.id }
@@ -1368,11 +1372,7 @@ struct HelperWindow: View {
     }
 
     func iconButton(_ symbol: String, _ help: String, _ c: Ink, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .medium)).foregroundColor(c.grey)
-                .frame(width: 24, height: 22).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).help(help).accessibilityLabel(help)
+        RowIcon(symbol: symbol, help: help, action: action)
     }
 
     // finishEdit saves a rename (Enter, or clicking away); empty or unchanged: nothing
@@ -1550,6 +1550,28 @@ struct ScrollFinder: NSViewRepresentable {
     }
     func updateNSView(_ v: NSView, context: Context) {
         DispatchQueue.main.async { found(v.enclosingScrollView) }
+    }
+}
+
+// RowIcon: a small icon button on a task row, with a hover fill (on: shown in ink, e.g. pinned)
+struct RowIcon: View {
+    @Environment(\.colorScheme) var scheme
+    let symbol: String
+    var on = false
+    let help: String
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        let c = Ink(scheme: scheme)
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: on ? .semibold : .medium))
+                .foregroundColor(on || hover ? c.ink : c.grey)
+                .frame(width: 24, height: 22)
+                .background(RoundedRectangle(cornerRadius: 5).fill(hover ? c.raised : Color.clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(help).accessibilityLabel(help)
+        .onHover { hover = $0 }
     }
 }
 

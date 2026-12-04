@@ -67,7 +67,7 @@ body.dragging,body.dragging *{cursor:grabbing!important}body.dragging .task:hove
 .grip{position:absolute;left:-20px;top:50%;transform:translateY(-50%);width:16px;color:var(--soft);cursor:grab;opacity:0;user-select:none;text-align:center;font-size:13px;line-height:20px}.task:hover .grip{opacity:1}.grip:active{cursor:grabbing}
 .task.done .tx{text-decoration:line-through;color:var(--soft)}
 .acts{display:flex;gap:2px;width:96px;justify-content:flex-end;flex:none;visibility:hidden}.task:hover .acts{visibility:visible}
-.ic{border:0;background:none;color:var(--ink);cursor:pointer;padding:3px 6px;border-radius:5px;font-size:12px;font-weight:700}.ic:hover{background:var(--line)}
+.ic{border:0;background:none;color:var(--grey);cursor:pointer;width:24px;height:22px;padding:0;border-radius:5px;display:grid;place-items:center}.ic:hover{background:var(--raised);color:var(--ink)}.ic.keep{visibility:visible;color:var(--ink)}
 .endzone{height:40px}
 /* notices at the top of Home: what to do about it, and ✕ to hide it */
 .needs{display:flex;align-items:center;gap:8px;background:var(--ink);color:var(--paper);border-radius:6px;padding:6px 6px 6px 10px;min-height:36px;margin-bottom:8px}
@@ -125,6 +125,15 @@ a{color:var(--ink)}summary{cursor:pointer}
 <main id="main"></main>
 </div>
 <script>
+// the task row's icons, drawn like the Mac's
+const svg = (d, fill) => `<svg width="13" height="13" viewBox="0 0 24 24" fill="${fill ? "currentColor" : "none"}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const PIN_D = '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>';
+const ICON = {
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  pin: svg(PIN_D), pinned: svg(PIN_D, true),
+  trash: svg('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>'),
+};
+
 const T = new URLSearchParams(location.search).get("t");
 let info = {}, page = localStorage.getItem("page") || "home", list = "home", state = null, cals = null, calErrors = [], calAt = 0, calNote = "", calHelp = false, calDraft = {}, settings = {}, kset = null, kstatus = null, chime = true, offer = null, note = "", cloudNote = "", aiNote = "";
 const pcLabel = () => (state && state.pc_label) || (info.os === "linux" ? "Linux" : "Windows");
@@ -261,8 +270,8 @@ function homePage() {
     const pill = n ? `<button class="foldpill" data-fold="1" title="${fold ? "Show" : "Hide"} its subtasks">${fold ? "▸" : "▾"} ${ks.filter((k) => k.done).length}/${n}</button>` : "";
     return `<div class="task${t.done ? " done" : ""}${sub ? " sub" : ""}" data-id="${t.id}" data-sub="${sub ? 1 : 0}" data-kids="${n}">
 <span class="grip" title="Drag to move">⋮⋮</span><button class="tick" title="${t.done ? "Mark not done" : "Done"}" data-a="toggle">${t.done ? "✓" : ""}</button>
-<span class="tx" title="Click to edit">${esc(t.text)}</span><span class="fill"></span>${t.pinned ? `<span title="Now working on">📌</span>` : ""}
-<span class="acts">${sub ? "" : `<button class="ic" data-a="addsub" title="Add a subtask">＋</button>`}<button class="ic" data-a="pin" title="${t.pinned ? "Unpin" : "Pin to the Kindle"}">${t.pinned ? "Unpin" : "Pin"}</button><button class="ic" data-a="del" title="Delete">✕</button></span>${sub ? "" : `<span class="foldslot">${pill}</span>`}</div>`;
+<span class="tx" title="Click to edit">${esc(t.text)}</span><span class="fill"></span>
+<span class="acts">${sub ? "" : `<button class="ic" data-a="addsub" title="Add a subtask">${ICON.plus}</button><button class="ic${t.pinned ? " keep" : ""}" data-a="pin" title="${t.pinned ? "Pinned: the Kindle shows it as “Now working on”. Click to unpin." : "Pin: the Kindle shows it as “Now working on”"}">${t.pinned ? ICON.pinned : ICON.pin}</button>`}<button class="ic" data-a="del" title="Delete">${ICON.trash}</button></span>${sub ? "" : `<span class="foldslot">${pill}</span>`}</div>`;
   };
   const rows = top.map((t) => { const ks = kids(t.id); return trow(t, false, ks) + (foldedTasks.has(t.id) ? "" : ks.map((k) => trow(k, true, [])).join("")); }).join("");
   // what needs you, each with what to do about it
