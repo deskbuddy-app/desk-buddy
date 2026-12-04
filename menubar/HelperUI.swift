@@ -672,6 +672,7 @@ struct HelperWindow: View {
             }
         }
         .background(c.paper)
+        .ignoresSafeArea(.container, edges: .top) // the bar shares the title area with the window's buttons
     }
 
     func sidebar(_ c: Ink) -> some View {
@@ -717,6 +718,17 @@ struct HelperWindow: View {
     @State private var newTask = ""
     @FocusState private var newFocus: Bool
     @State private var sideHover: String? = nil
+    @AppStorage("foldedTasks") private var foldedRaw = "" // parent tasks with their subtasks hidden, "3,17"
+    var foldedIDs: Set<Int> { Set(foldedRaw.split(separator: ",").compactMap { Int($0) }) }
+    func setFolded(_ id: Int, _ on: Bool) {
+        var f = foldedIDs
+        if on { f.insert(id) } else { f.remove(id) }
+        foldedRaw = f.sorted().map(String.init).joined(separator: ",")
+    }
+    var visibleTasks: [HelperModel.TaskItem] {
+        let f = foldedIDs
+        return model.tasks.filter { !($0.sub && f.contains($0.parent ?? -1)) }
+    }
 
     static let alert = Color(red: 0.88, green: 0.27, blue: 0.22)
 
@@ -1042,7 +1054,7 @@ struct HelperWindow: View {
             Text("No tasks yet. Add one above.").font(KD.font(13)).foregroundColor(c.grey).padding(.top, 10)
         }
         VStack(spacing: 0) {
-            ForEach(model.tasks) { t in
+            ForEach(visibleTasks) { t in
                 taskRow(t, c)
                 // the new-subtask field: under the group's last subtask (or the task, without any)
                 if let p = addingSub, t.id == (model.tasks.last(where: { $0.parent == p })?.id ?? p) {
@@ -1111,6 +1123,7 @@ struct HelperWindow: View {
             .onEnded { _ in
                 if !dragCancelled, let d = drag, let to = d.to {
                     model.dragging = false
+                    if let p = to.parent, foldedIDs.contains(p) { setFolded(p, false) }
                     model.onTask("place", d.id, "\(to.parent.map(String.init) ?? "")|\(to.before.map(String.init) ?? "")")
                 }
                 dragCancelled = false
@@ -1131,7 +1144,7 @@ struct HelperWindow: View {
     // where it already is.
     func dropFor(_ d: TaskDrag) -> TaskDrop? {
         guard let me = model.tasks.first(where: { $0.id == d.id }) else { return nil }
-        let rows = model.tasks.filter { !d.block.contains($0.id) }
+        let rows = visibleTasks.filter { !d.block.contains($0.id) }
         let hasKids = d.block.count > 1
         var g = rows.firstIndex { r in (rowFrames[r.id].map { d.y < $0.midY }) ?? false } ?? rows.count
         if hasKids { while g < rows.count && rows[g].sub { g += 1 } } // a group can't go inside a group
@@ -1235,10 +1248,14 @@ struct HelperWindow: View {
                         ZStack {
                             Circle().stroke(c.ink, lineWidth: 1.5).frame(width: size, height: size)
                             if t.done {
-                                Circle().fill(c.ink).frame(width: size, height: size)
-                                Image(systemName: "checkmark").font(.system(size: size * 0.5, weight: .heavy)).foregroundColor(c.paper)
+                                ZStack {
+                                    Circle().fill(c.ink).frame(width: size, height: size)
+                                    Image(systemName: "checkmark").font(.system(size: size * 0.5, weight: .heavy)).foregroundColor(c.paper)
+                                }
+                                .transition(.scale(scale: 0.4).combined(with: .opacity))
                             }
                         }
+                        .animation(.spring(response: 0.25, dampingFraction: 0.6), value: t.done)
                         .frame(width: 20, height: 20).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityLabel(t.done ? "Mark not done" : "Mark done")
@@ -1252,13 +1269,36 @@ struct HelperWindow: View {
                             .onChange(of: editFocus) { focused in if !focused { finishEdit(t) } }
                     } else {
                         Text(t.text).font(KD.font(t.sub ? 13 : 14)).foregroundColor(t.done ? c.grey : c.ink)
-                            .strikethrough(t.done).lineLimit(1)
+                            .lineLimit(1)
+                            .overlay(alignment: .leading) { // crossed off with a line drawn through it
+                                Rectangle().fill(c.grey).frame(height: 1.2)
+                                    .scaleEffect(x: t.done ? 1 : 0, anchor: .leading)
+                            }
+                            .animation(.easeOut(duration: 0.28), value: t.done)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                             .onTapGesture {
                                 if Date().timeIntervalSince(dragEnded) < 0.4 { return }
                                 editText = t.text; editing = t.id
                             }
                             .help("Click to edit")
+                    }
+                    if !t.sub && t.kids > 0 { // fold / unfold its subtasks
+                        let kids = model.tasks.filter { $0.parent == t.id }
+                        let folded = foldedIDs.contains(t.id)
+                        Button { withAnimation(.easeOut(duration: 0.18)) { setFolded(t.id, !folded) } } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                                    .rotationEffect(.degrees(folded ? -90 : 0))
+                                Text("\(kids.filter(\.done).count)/\(kids.count)").font(KD.font(11, bold: true))
+                            }
+                            .foregroundColor(c.grey)
+                            .padding(.horizontal, 6).frame(height: 18)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(c.hover))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).fixedSize()
+                        .help(folded ? "Show its subtasks" : "Hide its subtasks")
+                        .accessibilityLabel(folded ? "Show its subtasks" : "Hide its subtasks")
                     }
                     if t.pinned {
                         Image(systemName: "pin.fill").font(.system(size: 10)).foregroundColor(c.ink).help("Pinned: “Now working on” on the Kindle")
