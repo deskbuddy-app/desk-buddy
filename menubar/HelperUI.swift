@@ -180,6 +180,7 @@ struct Ink {
     var grey: Color { scheme == .dark ? Color(white: 0.66) : Color(white: 0.3) }
     var line: Color { scheme == .dark ? Color(white: 0.24) : Color(white: 0.85) }
     var hover: Color { scheme == .dark ? Color(white: 0.14) : Color(white: 0.955) } // a row under the pointer
+    var raised: Color { scheme == .dark ? Color(white: 0.23) : Color(white: 0.89) } // something on a hovered row
 }
 
 // "UPDATES": small bold capitals, spaced out, grey
@@ -1317,8 +1318,9 @@ struct HelperWindow: View {
                                 Text("\(kids.filter(\.done).count)/\(kids.count)").font(KD.font(11, bold: true))
                             }
                             .foregroundColor(c.grey)
+                            .foregroundColor(hovered == t.id ? c.ink : c.grey)
                             .padding(.horizontal, 6).frame(height: 18)
-                            .background(RoundedRectangle(cornerRadius: 5).fill(c.hover))
+                            .background(RoundedRectangle(cornerRadius: 5).fill(hovered == t.id ? c.raised : c.hover))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain).fixedSize()
