@@ -1464,7 +1464,7 @@ struct HelperWindow: View {
 
     // ---- finished tasks: hide them, or clear them (asks first)
     @ViewBuilder func finishedBar(_ c: Ink) -> some View {
-        let finished = model.tasks.filter { !$0.sub && $0.done }.count
+        let finished = model.tasks.filter(\.done).count // subtasks too: hiding and clearing take them as well
         if finished > 0 || hideDone {
             HStack(spacing: 6) {
                 SmallButton(icon: hideDone ? "eye" : "eye.slash", title: hideDone ? "Show finished (\(finished))" : "Hide finished") {

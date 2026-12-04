@@ -66,9 +66,21 @@ body.dragging,body.dragging *{cursor:grabbing!important}body.dragging .task:hove
 .txedit{flex:1;min-width:0;font:inherit;font-size:14px;border:0;outline:0;background:none;padding:0;margin:0;color:var(--ink);height:20px}
 .grip{position:absolute;left:-20px;top:50%;transform:translateY(-50%);width:16px;color:var(--soft);cursor:grab;opacity:0;user-select:none;text-align:center;font-size:13px;line-height:20px}.task:hover .grip{opacity:1}.grip:active{cursor:grabbing}
 .task.done .tx{text-decoration:line-through;color:var(--soft)}
-.acts{display:flex;gap:2px;width:76px;justify-content:flex-end;flex:none;visibility:hidden}.task:hover .acts{visibility:visible}
+.acts{display:flex;gap:2px;width:102px;justify-content:flex-end;flex:none;visibility:hidden}.task:hover .acts{visibility:visible}
 .ic{border:0;background:none;color:var(--grey);cursor:pointer;width:24px;height:22px;padding:0;border-radius:5px;display:grid;place-items:center}.ic:hover{background:var(--raised);color:var(--ink)}.ic.keep{visibility:visible;color:var(--ink)}
 .endzone{height:40px}
+/* the selected task (keyboard), a task's note, the finished-tasks line, the undo bar */
+.task.sel{background:var(--hover);box-shadow:inset 0 0 0 1px var(--line)}
+.ic.hasnote{visibility:visible;opacity:.5}.task:hover .ic.hasnote,.task.sel .ic.hasnote{opacity:1}
+.noteed{margin:0 6px 4px 37px}.noteed.sub{margin-left:67px}
+.noteed textarea{display:block;width:100%;box-sizing:border-box;resize:none;overflow:hidden;font:inherit;font-size:13px;line-height:1.45;color:var(--grey);background:var(--hover);border:1px solid var(--line);border-radius:6px;padding:7px 9px;outline:none;user-select:text}
+.noteed textarea:focus{color:var(--ink);border-color:var(--grey)}
+.donebar{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--grey)}
+.donebar button{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:0;border-radius:6px;background:var(--hover);color:var(--grey);font:inherit;font-size:12px;font-weight:700;cursor:pointer}.donebar button:hover{background:var(--raised);color:var(--ink)}
+.donebar .q{color:var(--ink);font-weight:700;margin-right:2px}.donebar button.yes{background:var(--ink);color:var(--paper)}.donebar button.yes:hover{background:var(--ink);color:var(--paper);opacity:.85}.donebar button.plain{background:none}.donebar button.plain:hover{background:var(--hover)}
+#undobar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:min(520px,90vw);background:var(--ink);color:var(--paper);border-radius:8px;padding:6px 6px 6px 14px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:60}
+#undobar .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#undobar button{flex:none;border:0;background:var(--paper);color:var(--ink);font:inherit;font-weight:700;font-size:12px;height:26px;padding:0 12px;border-radius:5px;cursor:pointer}
 /* notices at the top of Home: what to do about it, and ✕ to hide it */
 .needs{display:flex;align-items:center;gap:8px;background:var(--ink);color:var(--paper);border-radius:6px;padding:6px 6px 6px 10px;min-height:36px;margin-bottom:8px}
 .needs .i{flex:none;width:14px;height:14px;border-radius:50%;background:var(--paper);color:var(--ink);font-size:10px;font-weight:700;display:grid;place-items:center}
@@ -132,6 +144,9 @@ const ICON = {
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   pin: svg(PIN_D), pinned: svg(PIN_D, true),
   trash: svg('<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>'),
+  note: svg('<path d="M4 6h16M4 12h12M4 18h8"/>'),
+  eye: svg('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  eyeOff: svg('<path d="M9.9 4.24A9 9 0 0 1 12 4c6.5 0 10 8 10 8a17 17 0 0 1-2.16 3.19M6.61 6.61A17 17 0 0 0 2 12s3.5 8 10 8a9.7 9.7 0 0 0 5.39-1.61"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><path d="M2 2l20 20"/>'),
 };
 
 const T = new URLSearchParams(location.search).get("t");
@@ -170,7 +185,10 @@ function badge(id, n, p) {
 async function loadData() {
   if (!info.connected) return;
   const [s, st, ks, kst, p] = await Promise.all([api("GET", "/api/state"), api("GET", "/api/settings"), api("GET", "/api/kindle/settings"), api("GET", "/api/kindle/status"), api("GET", "/api/pomodoro")]);
-  if (s.tasks && !dragging && !pending) state = s; // not mid-drag, nor with a change still on its way
+  if (s.tasks && !dragging && !pending) { // not mid-drag, nor with a change still on its way
+    if (pendingDel && s.tasks[pendingDel.list]) s.tasks[pendingDel.list] = s.tasks[pendingDel.list].filter((t) => !pendingDel.ids.includes(t.id)); // waiting to be deleted (Undo)
+    state = s;
+  }
   if (st && !st.error) settings = st;
   kset = ks && ks.values ? ks.values : null;
   kstatus = kst && !kst.error && kst.at ? kst : null;
@@ -192,12 +210,41 @@ let editing = false, dragging = false;
 async function refresh() { await loadInfo(); await loadData(); if (!editing && !dragging && !pending) render(); }
 setInterval(() => { if (!editing && !dragging && !document.activeElement?.matches("input,select")) refresh(); }, 2500);
 
+let lastPage = "", redrawing = false;
 function render() {
   const m = $("#main"), y = m.scrollTop;
-  if (!info.connected) { m.innerHTML = setupPage(); return; }
+  if (!info.connected) { m.innerHTML = setupPage(); lastPage = ""; return; }
+  const was = page === "home" && lastPage === "home" && !drag ? taskRects() : null;
+  redrawing = true; // a field losing focus because it's being redrawn isn't the user leaving it
   m.innerHTML = asks() + ({home: homePage, kindle: kindlePage, pc: pcPage, server: serverPage, permissions: permissionsPage, performance: performancePage, about: aboutPage}[page] || homePage)();
+  redrawing = false;
   if (page === "home") wireHome();
   m.scrollTop = y;
+  if (was) glide(was);
+  lastPage = page;
+}
+// When the order changes, rows glide from where they were to where they are now (FLIP), and new
+// ones fade in.
+function taskRects() {
+  const r = new Map();
+  document.querySelectorAll("#tasklist .task[data-id]").forEach((el) => r.set(el.dataset.id, el.getBoundingClientRect()));
+  return r;
+}
+function glide(was) {
+  const moved = [], fresh = [];
+  document.querySelectorAll("#tasklist .task[data-id]").forEach((el) => {
+    const b = was.get(el.dataset.id), r = el.getBoundingClientRect();
+    if (b) {
+      const dx = b.left - r.left, dy = b.top - r.top;
+      if (Math.abs(dx) > .5 || Math.abs(dy) > .5) { el.style.transition = "none"; el.style.transform = `translate(${dx}px,${dy}px)`; moved.push(el); }
+    } else if (was.size) { el.style.transition = "none"; el.style.opacity = "0"; fresh.push(el); }
+  });
+  if (!moved.length && !fresh.length) return;
+  document.body.offsetHeight; // apply the starting places first
+  requestAnimationFrame(() => {
+    moved.forEach((el) => { el.style.transition = "transform .2s ease-out"; el.style.transform = ""; });
+    fresh.forEach((el) => { el.style.transition = "opacity .2s ease-out"; el.style.opacity = ""; });
+  });
 }
 const row = (title, hint, right = "") => `<div class="row"><div class="t"><b>${title}</b>${hint ? `<span>${hint}</span>` : ""}</div>${right}</div>`;
 let fid = 0; const fn = (f) => { const n = "f" + (fid++); window[n] = f; return n; };
@@ -263,17 +310,28 @@ const hm = (s) => new Date(s * 1000).toLocaleTimeString([], {hour: "2-digit", mi
 function homePage() {
   const l = curList();
   const tasks = state ? (state.tasks[l] || []) : [];
-  const top = tasks.filter((t) => !t.parent_id).sort(sortPos);
+  const allTop = tasks.filter((t) => !t.parent_id).sort(sortPos);
+  const top = hideDone ? allTop.filter((t) => !t.done) : allTop; // Hide finished
   const kids = (id) => tasks.filter((t) => t.parent_id === id).sort(sortPos);
+  const shown = (ks) => (hideDone ? ks.filter((k) => !k.done) : ks);
   const trow = (t, sub, ks) => {
     const n = ks.length, fold = foldedTasks.has(t.id);
+    // the note button: a task with a note keeps it showing (half strength until you hover the row,
+    // like a pinned task's pin); its tooltip is the note
+    const noteBtn = `<button class="ic${t.notes ? " hasnote" : ""}" data-a="note" title="${t.notes ? esc(t.notes.slice(0, 300)) : "Add a note"}">${ICON.note}</button>`;
     const pill = n ? `<button class="foldpill" data-fold="1" title="${fold ? "Show" : "Hide"} its subtasks">${fold ? "▸" : "▾"} ${ks.filter((k) => k.done).length}/${n}</button>` : "";
-    return `<div class="task${t.done ? " done" : ""}${sub ? " sub" : ""}" data-id="${t.id}" data-sub="${sub ? 1 : 0}" data-kids="${n}">
+    return `<div class="task${t.done ? " done" : ""}${sub ? " sub" : ""}${selId === t.id ? " sel" : ""}" data-id="${t.id}" data-sub="${sub ? 1 : 0}" data-kids="${n}">
 <span class="grip" title="Drag to move">⋮⋮</span><button class="tick" title="${t.done ? "Mark not done" : "Done"}" data-a="toggle">${t.done ? "✓" : ""}</button>
 <span class="tx" title="Click to edit">${esc(t.text)}</span><span class="fill"></span>
-<span class="acts">${sub ? "" : `<button class="ic" data-a="addsub" title="Add a subtask">${ICON.plus}</button><button class="ic${t.pinned ? " keep" : ""}" data-a="pin" title="${t.pinned ? "Pinned: the Kindle shows it as “Now working on”. Click to unpin." : "Pin: the Kindle shows it as “Now working on”"}">${t.pinned ? ICON.pinned : ICON.pin}</button>`}<button class="ic" data-a="del" title="Delete">${ICON.trash}</button></span>${sub ? "" : `<span class="foldslot">${pill}</span>`}</div>`;
+<span class="acts">${sub ? noteBtn : `<button class="ic" data-a="addsub" title="Add a subtask">${ICON.plus}</button>${noteBtn}<button class="ic${t.pinned ? " keep" : ""}" data-a="pin" title="${t.pinned ? "Pinned: the Kindle shows it as “Now working on”. Click to unpin." : "Pin: the Kindle shows it as “Now working on”"}">${t.pinned ? ICON.pinned : ICON.pin}</button>`}<button class="ic" data-a="del" title="Delete">${ICON.trash}</button></span>${sub ? "" : `<span class="foldslot">${pill}</span>`}</div>` + (noteOpen === t.id ? noteEditor(t, sub) : "");
   };
-  const rows = top.map((t) => { const ks = kids(t.id); return trow(t, false, ks) + (foldedTasks.has(t.id) ? "" : ks.map((k) => trow(k, true, [])).join("")); }).join("");
+  const rows = top.map((t) => { const ks = kids(t.id); return trow(t, false, ks) + (foldedTasks.has(t.id) ? "" : shown(ks).map((k) => trow(k, true, [])).join("")); }).join("");
+  // under the list: hide / show the finished ones, and clear them
+  // finished tasks, plus finished subtasks of unfinished ones (what Hide hides and Clear removes)
+  const nDone = allTop.reduce((n, t) => n + (t.done ? 1 : kids(t.id).filter((k) => k.done).length), 0);
+  const doneBar = !nDone && !hideDone ? "" : `<div class="donebar">${confirmClear && nDone
+    ? `<span class="q">Clear ${nDone} finished for good?</span><button class="yes" data-done="yes">${ICON.trash}Clear</button><button class="plain" data-done="no">Cancel</button>`
+    : `<button data-done="hide">${hideDone ? `${ICON.eye}Show finished (${nDone})` : `${ICON.eyeOff}Hide finished`}</button>${nDone ? `<button data-done="clear">${ICON.trash}Clear finished</button>` : ""}`}</div>`;
   // what needs you, each with what to do about it
   const needs = [];
   if (info.refused) needs.push({text: "Desk Buddy on your other computer doesn't know this PC any more", sub: "It was probably reinstalled. Join it again: this PC finds it on the Wi-Fi, then click Allow there.", button: "Join again", act: "rejoin"});
@@ -293,8 +351,8 @@ function homePage() {
   return needsHTML + `<div style="display:flex;align-items:center;gap:14px"><h1 style="flex:1">${oneList() ? "Tasks" : {home: pcLabel() + " list", work: "Mac list"}[l]}</h1>${sw}</div>
 ${kl}
 <label class="addbox"><span class="plus">+</span><input type="text" id="newtask" placeholder="Add a task" aria-label="Add a task">${whereBtn()}<button class="go hide" id="addgo" title="Add (or press Enter)">Add</button></label>
-<div id="tasklist">${rows || `<p class="sub" style="margin-top:12px">No tasks yet. Add one above.</p>`}</div><div class="endzone"></div>
-<p class="sub" style="margin-top:8px">Click a task to edit it. To move one, drag it up or down; drag right to put it in the group above, left to take it out. Esc cancels. Hover for more.</p>`;
+<div id="tasklist">${rows || `<p class="sub" style="margin-top:12px">${hideDone && nDone ? "Everything's finished." : "No tasks yet. Add one above."}</p>`}</div>${doneBar}<div class="endzone"></div>
+<p class="sub" style="margin-top:8px">Click a task to edit it. Drag to move it: right puts it in the group above, left takes it out. Keys: ↑ ↓ pick a task, Space ticks it, Enter renames, Ctrl+↑ ↓ moves, Tab / Shift+Tab nests, Delete deletes.</p>`;
 }
 // where new tasks go: the top of the list, or the bottom (just above the finished ones)
 let addAtTop = false;
@@ -336,8 +394,11 @@ function wireHome() {
     if (a === "resume") togglePause();
     if (a === "rejoin" && confirm("Join again?\n\nThis PC forgets the old connection and looks for Desk Buddy on the Wi-Fi.")) act({do: "reset"}).then(refresh);
   });
-  document.querySelectorAll(".task").forEach((el) => {
+  document.querySelectorAll(".donebar [data-done]").forEach((b) => b.onclick = () => doneAct(b.dataset.done));
+  wireNote();
+  document.querySelectorAll(".task[data-id]").forEach((el) => {
     const id = +el.dataset.id;
+    el.addEventListener("mouseenter", () => { hoverId = id; });
     el.querySelectorAll("[data-a]").forEach((b) => b.onclick = () => taskAct(b.dataset.a, id, el));
     el.querySelector("[data-fold]")?.addEventListener("click", () => toggleFold(id));
     el.querySelector(".tx").onclick = () => rename(id, el);
@@ -442,11 +503,15 @@ async function finishDrag(commit) {
   drag = null; dragging = false; dragEnded = Date.now();
   if (!commit || !d.to) return;
   const {parent, before} = d.to;
-  if (parent && foldedTasks.has(parent)) { foldedTasks.delete(parent); saveFolded(); } // dropped into a folded group: open it
-  applyPlace(d.id, parent, before);
+  await placeNow(d.id, parent, before);
+}
+// move a task now (on screen straight away), then tell the backend
+async function placeNow(id, parent, before) {
+  if (parent && foldedTasks.has(parent)) { foldedTasks.delete(parent); saveFolded(); } // into a folded group: open it
+  applyPlace(id, parent, before);
   render();
   pending++;
-  try { await api("POST", `/api/tasks/${d.id}/place`, {parent_id: parent, before}); } finally { pending--; }
+  try { await api("POST", `/api/tasks/${id}/place`, {parent_id: parent, before}); } finally { pending--; }
   await refresh();
 }
 // place a task straight away, as the backend will (it moves with its subtasks)
@@ -477,9 +542,10 @@ async function addTask() {
 }
 async function taskAct(a, id, el) {
   if (a === "toggle") await api("POST", `/api/tasks/${id}/toggle`, {});
-  if (a === "pin") await api("POST", el.textContent.includes("Unpin") ? `/api/unpin/${curList()}` : `/api/tasks/${id}/pin`, {});
+  if (a === "pin") await api("POST", findTask(id)?.pinned ? `/api/unpin/${curList()}` : `/api/tasks/${id}/pin`, {});
   if (a === "up" || a === "down") await api("POST", `/api/tasks/${id}/move/${a}`, {});
-  if (a === "del" && confirm("Delete this task" + (+el.dataset.kids ? " and its subtasks" : "") + "?")) await api("DELETE", `/api/tasks/${id}`, {});
+  if (a === "note") return openNote(id);
+  if (a === "del") return deleteTask(id);
   if (a === "addsub") return inlineInput(el, "Add a subtask", (v) => api("POST", "/api/tasks", {profile: curList(), text: v, parent_id: id}));
   await refresh();
 }
@@ -504,6 +570,176 @@ function inlineInput(el, ph, save, value = "", replace = false) {
   const finish = async (ok) => { if (done) return; done = true; editing = false; const v = i.value.trim(); if (ok && v) await save(v); await refresh(); };
   i.onkeydown = (e) => { if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); };
   i.onblur = () => finish(true);
+}
+
+const findTask = (id) => (state?.tasks[curList()] || []).find((t) => t.id === id);
+
+// ---- notes on a task: a box under it (the Kindle shows them too). Saves when you click away or
+// press Ctrl+Enter; Esc closes it without saving. One at a time.
+let noteOpen = null, noteNext = null;
+// pressing another task's note while one is open: that one opens as this one closes (the redraw on
+// closing comes before the click would)
+document.addEventListener("mousedown", (e) => {
+  const b = e.target.closest?.('[data-a="note"]');
+  noteNext = b && noteOpen != null ? +b.closest(".task").dataset.id : null;
+}, true);
+function noteEditor(t, sub) {
+  return `<div class="noteed${sub ? " sub" : ""}" data-noteof="${t.id}"><textarea rows="2" placeholder="Add a note…" aria-label="Note for ${esc(t.text)}">${esc(t.notes || "")}</textarea></div>`;
+}
+function openNote(id) {
+  const open = document.querySelector(`.noteed[data-noteof="${id}"] textarea`);
+  if (noteOpen === id && open) { open.focus(); return; } // already open
+  noteOpen = id; selId = id;
+  render();
+}
+function wireNote() {
+  const box = document.querySelector(".noteed"); if (!box) return;
+  const id = +box.dataset.noteof, ta = box.querySelector("textarea"), old = findTask(id)?.notes || "";
+  const grow = () => { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + 2 + "px"; };
+  grow(); editing = true;
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  let done = false;
+  const finish = async (save) => {
+    if (done) return; done = true;
+    editing = false;
+    const next = noteNext !== id ? noteNext : null; // another task's note pressed: its click opens it
+    noteNext = null;
+    if (noteOpen === id) noteOpen = next;
+    const redraw = () => { if (next == null) setTimeout(render); }; // after any click that took the focus away
+    const v = ta.value.replace(/\s+$/, "");
+    const t = findTask(id);
+    if (save && t && v !== old) {
+      t.notes = v; // straight away; the backend confirms with the next refresh
+      redraw();
+      pending++;
+      try { await api("PATCH", `/api/tasks/${id}`, {notes: v}); } finally { pending--; }
+      return refresh();
+    }
+    redraw();
+  };
+  ta.addEventListener("input", grow);
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); finish(true); }
+  });
+  ta.addEventListener("blur", () => { if (!redrawing && ta.isConnected) finish(true); }); // not when a redraw removed it
+}
+
+// ---- deleting, with Undo: the task goes from the list at once, and a bar offers Undo for 5 s; only
+// then is it deleted. Another delete, or closing the window, deletes the waiting one straight away.
+let pendingDel = null;
+function deleteTask(id) {
+  if (pendingDel) commitDelete();
+  const l = curList(), ts = state?.tasks[l]; if (!ts) return;
+  const me = ts.find((t) => t.id === id); if (!me) return;
+  const items = ts.filter((t) => t.id === id || t.parent_id === id);
+  state.tasks[l] = ts.filter((t) => !items.includes(t));
+  if (items.some((t) => t.id === selId)) selId = null;
+  if (noteOpen && items.some((t) => t.id === noteOpen)) noteOpen = null;
+  pendingDel = {list: l, ids: items.map((t) => t.id), items, timer: setTimeout(commitDelete, 5000)};
+  showUndo(me.text);
+  render();
+}
+async function commitDelete() {
+  const d = pendingDel; if (!d) return;
+  pendingDel = null; clearTimeout(d.timer); $("#undobar")?.remove();
+  pending++;
+  try { await api("DELETE", `/api/tasks/${d.ids[0]}`); } finally { pending--; }
+  refresh();
+}
+function undoDelete() {
+  const d = pendingDel; if (!d) return;
+  pendingDel = null; clearTimeout(d.timer); $("#undobar")?.remove();
+  if (state?.tasks[d.list]) state.tasks[d.list].push(...d.items); // back where it was (positions kept)
+  selId = d.ids[0];
+  render();
+}
+function showUndo(text) {
+  $("#undobar")?.remove();
+  const b = document.createElement("div"); b.id = "undobar"; b.setAttribute("role", "status");
+  b.innerHTML = `<span class="m">Deleted “${esc(text)}”</span><button>Undo</button>`;
+  b.querySelector("button").onclick = undoDelete;
+  document.body.appendChild(b);
+}
+addEventListener("pagehide", () => {
+  if (!pendingDel) return;
+  fetch(`/ui/api/tasks/${pendingDel.ids[0]}?t=${T}`, {method: "DELETE", keepalive: true});
+  pendingDel = null;
+});
+
+// ---- the finished ones: hide / show them, or clear them (asked first, inline) ----
+let hideDone = false, confirmClear = false;
+try { hideDone = localStorage.getItem("hideDone") === "1"; } catch {}
+async function doneAct(a) {
+  if (a === "hide") { hideDone = !hideDone; try { localStorage.setItem("hideDone", hideDone ? "1" : "0"); } catch {} }
+  if (a === "clear") confirmClear = true;
+  if (a === "no") confirmClear = false;
+  if (a === "yes") {
+    confirmClear = false;
+    pending++;
+    try { await api("POST", "/api/tasks/clear", {profile: curList(), done_only: true}); } finally { pending--; }
+    return refresh();
+  }
+  render();
+}
+
+// ---- keys on Home (when nothing's being typed in): ↑ ↓ pick a task, Space ticks it, Enter renames,
+// Ctrl+↑ ↓ moves it, Tab puts it in the group above, Shift+Tab takes it out, Delete deletes, Esc
+// lets go. The picked task stays picked through refreshes.
+let selId = null, hoverId = null;
+const taskEl = (id) => document.querySelector(`#tasklist .task[data-id="${id}"]`);
+function setSel(id) {
+  selId = id;
+  document.querySelectorAll("#tasklist .task.sel").forEach((x) => x.classList.remove("sel"));
+  const el = id == null ? null : taskEl(id);
+  if (el) { el.classList.add("sel"); el.scrollIntoView({block: "nearest"}); }
+}
+document.addEventListener("keydown", (e) => {
+  if (page !== "home" || !info.connected || drag || editing || e.altKey) return;
+  const a = document.activeElement;
+  if (a && a.matches("input,textarea,select,[contenteditable]")) return;
+  const ids = [...document.querySelectorAll("#tasklist .task[data-id]")].map((x) => +x.dataset.id);
+  if (!ids.length) return;
+  const ctrl = e.ctrlKey || e.metaKey;
+  if (!ctrl && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault(); a?.blur?.();
+    const i = ids.indexOf(selId);
+    if (i < 0) setSel(ids.includes(hoverId) ? hoverId : ids[0]);
+    else setSel(ids[Math.max(0, Math.min(ids.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))]);
+    return;
+  }
+  if (e.key === "Escape" && selId != null) { e.preventDefault(); setSel(null); return; }
+  if (selId == null || !ids.includes(selId)) return;
+  const id = selId, el = taskEl(id), me = findTask(id); if (!me) return;
+  const onButton = a && a.matches("button");
+  if (e.key === " " && !onButton) { e.preventDefault(); taskAct("toggle", id, el); return; }
+  if (e.key === "Enter" && !onButton) { e.preventDefault(); rename(id, el); return; }
+  if (ctrl && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); moveSibling(id, e.key === "ArrowUp" ? -1 : 1); return; }
+  if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); deleteTask(id); return; }
+  if (e.key === "Tab") {
+    e.preventDefault();
+    const ts = state.tasks[curList()] || [], tops = ts.filter((t) => !t.parent_id).sort(sortPos);
+    if (!e.shiftKey && !me.parent_id && !ts.some((t) => t.parent_id === id)) { // into the group of the task above
+      const i = tops.findIndex((t) => t.id === id);
+      if (i > 0) placeNow(id, tops[i - 1].id, null);
+    } else if (e.shiftKey && me.parent_id) { // out of its group, to just after it
+      const i = tops.findIndex((t) => t.id === me.parent_id);
+      placeNow(id, null, i >= 0 && i + 1 < tops.length ? tops[i + 1].id : null);
+    }
+  }
+});
+// Ctrl+↑ ↓: swap with the task above / below it in its group (or at the top level)
+async function moveSibling(id, dir) {
+  const ts = state.tasks[curList()] || [], me = findTask(id);
+  const sib = ts.filter((t) => (t.parent_id || null) === (me.parent_id || null)).sort(sortPos);
+  sib.forEach((t, n) => t.pos = n);
+  const i = sib.indexOf(me), j = i + dir;
+  if (j < 0 || j >= sib.length) return;
+  [sib[i].pos, sib[j].pos] = [sib[j].pos, sib[i].pos];
+  render();
+  pending++;
+  try { await api("POST", `/api/tasks/${id}/move/${dir < 0 ? "up" : "down"}`, {}); } finally { pending--; }
+  refresh();
 }
 
 // ---- Kindle: every setting, as on the Mac ----
