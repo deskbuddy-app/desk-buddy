@@ -40,6 +40,31 @@ final class HelperModel: ObservableObject {
         var kids = 0 // how many subtasks it has
     }
     @Published var tasks: [TaskItem] = [] // the list the Kindle shows, parents each followed by their subtasks
+    // while a task is being dragged, or a change is on its way, refreshes leave the list alone
+    var dragging = false
+    var pending = 0
+    var holdTasks: Bool { dragging || pending > 0 }
+    // place a task straight away, as the backend will ("place": parent nil = top level; before
+    // nil = at the end of that level). A task moves with its subtasks.
+    func applyPlace(_ id: Int, parent: Int?, before: Int?) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        var me = tasks[i]
+        let block = me.sub ? [me] : [me] + tasks.filter { $0.parent == id }
+        let old = me.parent
+        tasks.removeAll { t in block.contains { $0.id == t.id } }
+        me.parent = parent
+        me.sub = parent != nil
+        var at = tasks.count
+        if let b = before, let j = tasks.firstIndex(where: { $0.id == b }) {
+            at = j
+        } else if let p = parent, let j = tasks.lastIndex(where: { $0.id == p || $0.parent == p }) {
+            at = j + 1
+        }
+        tasks.insert(contentsOf: [me] + block.dropFirst(), at: at)
+        for k in tasks.indices where tasks[k].id == old || tasks[k].id == parent {
+            tasks[k].kids = tasks.filter { $0.parent == tasks[k].id }.count
+        }
+    }
     @Published var needs: [String] = [] // things that need the user, shown at the top of Home
     // Kindle: its settings (backend ones, and the Kindle's own; nil = this Kindle can't sync them yet)
     @Published var settings: [String: Any] = [:]
@@ -951,49 +976,136 @@ struct HelperWindow: View {
         if model.tasks.isEmpty {
             Text("No tasks yet. Add one above.").font(KD.font(13)).foregroundColor(c.grey).padding(.top, 10)
         }
-        ForEach(model.tasks) { t in
-            taskRow(t, c)
-            // the new-subtask field: under the group's last subtask (or the task, without any)
-            if let p = addingSub, t.id == (model.tasks.last(where: { $0.parent == p })?.id ?? p) {
-                subField(p, c)
+        VStack(spacing: 0) {
+            ForEach(model.tasks) { t in
+                taskRow(t, c)
+                // the new-subtask field: under the group's last subtask (or the task, without any)
+                if let p = addingSub, t.id == (model.tasks.last(where: { $0.parent == p })?.id ?? p) {
+                    subField(p, c)
+                }
             }
         }
-        // the end of the list: drop here to move a task to the bottom (out of any group)
-        Rectangle().fill(dropEnd ? c.ink : Color.clear).frame(height: 2).padding(.top, 2)
-        Color.clear.frame(height: 60).contentShape(Rectangle())
-            .onDrop(of: [.text], isTargeted: $dropEnd) { items in
-                take(items) { id in model.onTask("place", id, "|") }
-                return true
-            }
+        .coordinateSpace(name: "tasks")
+        .onPreferenceChange(RowFrames.self) { rowFrames = $0 }
+        .overlay(alignment: .topLeading) { dragOverlay(c) }
+        .padding(.bottom, 40) // room to drop at the very end
         if !model.tasks.isEmpty {
-            Text("Click a task to edit it. To move one, drag the handle ≡ that shows on its left: onto another task to put it in that group, or between tasks. Right-click for more.")
+            Text("Click a task to edit it. To move one, drag it up or down; drag right to put it in the group above, left to take it out. Esc cancels. Right-click for more.")
                 .font(KD.font(11)).foregroundColor(c.grey)
         }
     }
 
-    // what a drag over a row would do: drop "before" it, or "into" its group
-    @State private var dropOn: (id: Int, into: Bool)? = nil
-    @State private var dropEnd = false
+    // Moving tasks, like Notion: press on a row and drag. A copy follows the mouse, a line shows
+    // where it will land (indented: into the group above), and dragging right or left nests it
+    // or takes it out. It moves with its subtasks. Esc cancels.
+    struct TaskDrag {
+        let id: Int, block: [Int] // the task, and its subtasks (they move with it)
+        let grab: CGFloat         // where in the row it was picked up
+        var y: CGFloat, dx: CGFloat
+        var to: TaskDrop?
+    }
+    struct TaskDrop: Equatable { let parent: Int?, before: Int?, lineY: CGFloat, nested: Bool }
+    @State private var drag: TaskDrag? = nil
+    @State private var dragCancelled = false
+    @State private var dragEnded = Date.distantPast // a click right after a drag isn't an edit
+    @State private var rowFrames: [Int: CGRect] = [:]
+    @State private var escMonitor: Any? = nil
     @State private var addingSub: Int? = nil
     @FocusState private var subFocus: Bool
     @State private var subText = ""
 
-    // the dragged task's id, from the drop
-    func take(_ items: [NSItemProvider], _ done: @escaping (Int) -> Void) {
-        items.first?.loadObject(ofClass: NSString.self) { obj, _ in
-            if let s = obj as? String, let id = Int(s) { DispatchQueue.main.async { done(id) } }
-        }
+    func dragGesture(_ t: HelperModel.TaskItem) -> some Gesture {
+        DragGesture(minimumDistance: 4, coordinateSpace: .named("tasks"))
+            .onChanged { v in
+                if dragCancelled || editing == t.id { return }
+                if drag == nil {
+                    guard let f = rowFrames[t.id] else { return }
+                    let block = t.sub ? [t.id] : [t.id] + model.tasks.filter { $0.parent == t.id }.map(\.id)
+                    drag = TaskDrag(id: t.id, block: block, grab: v.startLocation.y - f.minY, y: v.location.y, dx: 0)
+                    model.dragging = true
+                    hovered = nil
+                    escMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
+                        if e.keyCode == 53 { // Esc
+                            dragCancelled = true
+                            endDrag()
+                            return nil
+                        }
+                        return e
+                    }
+                }
+                drag?.y = v.location.y
+                drag?.dx = v.translation.width
+                if let d = drag { drag?.to = dropFor(d) }
+            }
+            .onEnded { _ in
+                if !dragCancelled, let d = drag, let to = d.to {
+                    model.dragging = false
+                    model.onTask("place", d.id, "\(to.parent.map(String.init) ?? "")|\(to.before.map(String.init) ?? "")")
+                }
+                dragCancelled = false
+                endDrag()
+            }
     }
 
-    // where a task dropped on row t goes: into t's group (a top-level task, middle of the row),
-    // or just before t (its top edge, or any subtask row)
-    func dropped(on t: HelperModel.TaskItem, into: Bool, id: Int) {
-        guard id != t.id else { return }
-        let dragged = model.tasks.first { $0.id == id }
-        if into && !t.sub && (dragged?.kids ?? 0) == 0 {
-            model.onTask("place", id, "\(t.id)|") // last in that group
-        } else {
-            model.onTask("place", id, "\(t.parent.map(String.init) ?? "")|\(t.id)")
+    func endDrag() {
+        if let m = escMonitor { NSEvent.removeMonitor(m) }
+        escMonitor = nil
+        if drag != nil { dragEnded = Date() }
+        drag = nil
+        model.dragging = false
+    }
+
+    // dropFor: where the dragged task would go with the mouse where it is, or nil if that's
+    // where it already is.
+    func dropFor(_ d: TaskDrag) -> TaskDrop? {
+        guard let me = model.tasks.first(where: { $0.id == d.id }) else { return nil }
+        let rows = model.tasks.filter { !d.block.contains($0.id) }
+        let hasKids = d.block.count > 1
+        var g = rows.firstIndex { r in (rowFrames[r.id].map { d.y < $0.midY }) ?? false } ?? rows.count
+        if hasKids { while g < rows.count && rows[g].sub { g += 1 } } // a group can't go inside a group
+        let prev = g > 0 ? rows[g - 1] : nil, next = g < rows.count ? rows[g] : nil
+        let inside = next?.sub == true // between a task and its subtasks, or between subtasks
+        let wantNested = me.sub ? d.dx > -28 : d.dx > 28
+        let nested = !hasKids && prev != nil && (inside || wantNested)
+        let parent = nested ? (prev!.sub ? prev!.parent : prev!.id) : nil
+        let before: Int? = nested ? (next?.sub == true && next?.parent == parent ? next?.id : nil) : next?.id
+        // already there?
+        let siblings = model.tasks.filter { $0.parent == me.parent && ($0.sub == me.sub) }
+        let after = siblings.firstIndex { $0.id == me.id }.flatMap { $0 + 1 < siblings.count ? siblings[$0 + 1].id : nil }
+        if parent == me.parent && before == after { return nil }
+        let lineY = prev.flatMap { rowFrames[$0.id]?.maxY } ?? next.flatMap { rowFrames[$0.id]?.minY } ?? 0
+        return TaskDrop(parent: parent, before: before, lineY: lineY, nested: nested)
+    }
+
+    // the copy under the mouse and the line where it will land
+    @ViewBuilder func dragOverlay(_ c: Ink) -> some View {
+        if let d = drag, let t = model.tasks.first(where: { $0.id == d.id }), let f = rowFrames[d.id] {
+            ZStack(alignment: .topLeading) {
+                if let to = d.to {
+                    let x = to.nested ? 30.0 : 0.0
+                    HStack(spacing: 0) {
+                        Circle().stroke(c.ink, lineWidth: 2).frame(width: 7, height: 7)
+                        Rectangle().fill(c.ink).frame(height: 2)
+                    }
+                    .frame(width: max(0, f.width - x))
+                    .offset(x: x - 3, y: to.lineY - 3.5)
+                }
+                HStack(spacing: 10) {
+                    Circle().stroke(c.ink, lineWidth: 1.5).frame(width: 16, height: 16)
+                    Text(t.text).font(KD.font(t.sub ? 13 : 14)).foregroundColor(c.ink).lineLimit(1)
+                    if d.block.count > 1 {
+                        Text("+\(d.block.count - 1)").font(KD.font(11)).foregroundColor(c.grey)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10).frame(width: min(f.width, 420), height: f.height)
+                .background(RoundedRectangle(cornerRadius: 6).fill(c.paper))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(c.line, lineWidth: 1))
+                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                .opacity(0.92)
+                .offset(x: f.minX + d.dx, y: d.y - d.grab)
+            }
+            .allowsHitTesting(false)
         }
     }
 
@@ -1034,8 +1146,8 @@ struct HelperWindow: View {
 
     func taskRow(_ t: HelperModel.TaskItem, _ c: Ink) -> some View {
         let size: CGFloat = t.sub ? 14 : 17
-        let target = dropOn?.id == t.id
-        let show = hovered == t.id && editing != t.id
+        let show = hovered == t.id && editing != t.id && drag == nil
+        let lifted = drag?.block.contains(t.id) == true
         // Like Notion: nothing moves on hover. The handle (the only part that drags) sits in the
         // margin left of the list, the buttons fade in on the right in space that's always kept
         // for them, and clicking the text edits it. Rows, dividers and the highlight line up.
@@ -1045,10 +1157,7 @@ struct HelperWindow: View {
                 .frame(width: 24, height: 28).contentShape(Rectangle())
                 .opacity(show ? 1 : 0)
                 .help("Drag to move")
-                .onDrag { NSItemProvider(object: String(t.id) as NSString) }
             VStack(spacing: 0) {
-                // where it would land: a line above (before this task)
-                Rectangle().fill(target && dropOn?.into == false ? c.ink : Color.clear).frame(height: 2)
                 HStack(spacing: 10) {
                     Button { model.onTask("toggle", t.id, "") } label: {
                         ZStack {
@@ -1073,7 +1182,10 @@ struct HelperWindow: View {
                         Text(t.text).font(KD.font(t.sub ? 13 : 14)).foregroundColor(t.done ? c.grey : c.ink)
                             .strikethrough(t.done).lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                            .onTapGesture { editText = t.text; editing = t.id }
+                            .onTapGesture {
+                                if Date().timeIntervalSince(dragEnded) < 0.4 { return }
+                                editText = t.text; editing = t.id
+                            }
                             .help("Click to edit")
                     }
                     if t.pinned {
@@ -1090,22 +1202,19 @@ struct HelperWindow: View {
                 .frame(minHeight: t.sub ? 26 : 30)
                 .padding(.vertical, t.sub ? 2 : 3).padding(.horizontal, 6)
                 .background(RoundedRectangle(cornerRadius: 6).fill(hovered == t.id || editing == t.id ? c.hover : Color.clear))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(target && dropOn?.into == true ? c.ink : Color.clear, lineWidth: 1.5))
                 Rectangle().fill(c.line).frame(height: 1)
             }
         }
-        .padding(.leading, -24) // the handle hangs in the margin, so the rows line up with "Add a task"
+        .opacity(lifted ? 0.35 : 1)
+        // hover and drag cover the handle too (it hangs in the margin, issue #8)
         .contentShape(Rectangle())
         .onHover { inside in
+            if drag != nil { return }
             hovered = inside ? t.id : (hovered == t.id ? nil : hovered)
-            if inside { dropOn = nil; dropEnd = false } // a drag that ended elsewhere left its marker
         }
-        .onDrop(of: [.text], delegate: RowDrop(row: t, onMove: { into in dropOn = (t.id, into) },
-                                                onLeave: { if dropOn?.id == t.id { dropOn = nil } },
-                                                onDrop: { into, items in
-                                                    dropOn = nil
-                                                    take(items) { id in dropped(on: t, into: into, id: id) }
-                                                }))
+        .simultaneousGesture(dragGesture(t))
+        .padding(.leading, -24) // the handle hangs in the margin, so the rows line up with "Add a task"
+        .background(GeometryReader { g in Color.clear.preference(key: RowFrames.self, value: [t.id: g.frame(in: .named("tasks"))]) })
         .contextMenu {
             Button(t.done ? "Mark not done" : "Mark done") { model.onTask("toggle", t.id, "") }
             Button("Rename") { editText = t.text; editing = t.id }
@@ -1270,15 +1379,10 @@ struct HelperWindow: View {
 
 // A drop over a task row: the top third means "before this task", the rest "into its group"
 // (for a top-level task; on a subtask it's always "before").
-struct RowDrop: DropDelegate {
-    let row: HelperModel.TaskItem
-    let onMove: (Bool) -> Void
-    let onLeave: () -> Void
-    let onDrop: (Bool, [NSItemProvider]) -> Void
-    func into(_ info: DropInfo) -> Bool { !row.sub && info.location.y > 14 }
-    func dropUpdated(info: DropInfo) -> DropProposal? { onMove(into(info)); return DropProposal(operation: .move) }
-    func dropExited(info: DropInfo) { onLeave() }
-    func performDrop(info: DropInfo) -> Bool { onDrop(into(info), info.itemProviders(for: [.text])); return true }
+// each task row's frame in the list, for working out where a dragged task lands
+struct RowFrames: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) { value.merge(nextValue()) { $1 } }
 }
 
 // The welcome: what the helper does, the permissions it needs (allowed right there), and how

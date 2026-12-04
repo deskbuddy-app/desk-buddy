@@ -724,8 +724,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let tasks = all.filter { $0["parent_id"] is NSNull || $0["parent_id"] == nil }
         // each task followed by its subtasks, in the Kindle's order
-        model.tasks = tasks.flatMap { p in
-            [item(p, sub: false)] + all.filter { ($0["parent_id"] as? Int) == (p["id"] as? Int) }.map { item($0, sub: true) }
+        if !model.holdTasks { // not mid-drag, nor with a change still on its way
+            model.tasks = tasks.flatMap { p in
+                [item(p, sub: false)] + all.filter { ($0["parent_id"] as? Int) == (p["id"] as? Int) }.map { item($0, sub: true) }
+            }
         }
         let done = tasks.filter(isDone).count
         model.tasksLine = tasks.isEmpty ? "" : "\(done) of \(tasks.count) done"
@@ -853,7 +855,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             model.onUninstall = { [weak self] in self?.uninstall() }
             model.onAddTask = { [weak self] text in
                 guard let self else { return }
-                self.backend.post("/api/tasks", ["profile": self.currentList, "text": text]) { [weak self] _ in
+                // new tasks go above the finished ones at the bottom of the list (issue #9)
+                let tops = self.model.tasks.filter { !$0.sub }
+                let firstDone = tops.lastIndex { !$0.done }.map { $0 + 1 } ?? 0
+                let before = firstDone < tops.count ? tops[firstDone].id : nil
+                self.backend.post("/api/tasks", ["profile": self.currentList, "text": text]) { [weak self] data in
+                    if let before, let data, let r = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let id = r["id"] as? Int {
+                        self?.backend.post("/api/tasks/\(id)/place", ["parent_id": NSNull(), "before": before]) { [weak self] _ in
+                            DispatchQueue.main.async { self?.refreshHome() }
+                        }
+                        return
+                    }
                     DispatchQueue.main.async { self?.refreshHome() }
                 }
             }
@@ -885,7 +897,17 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     default: break
                     }
                 }
-                let back: (Data?) -> Void = { [weak self] _ in DispatchQueue.main.async { self?.refreshHome() } }
+                if act == "place" {
+                    let p = text.split(separator: "|", omittingEmptySubsequences: false).map { Int($0) }
+                    self.model.applyPlace(id, parent: p.first ?? nil, before: p.count > 1 ? p[1] : nil)
+                }
+                self.model.pending += 1
+                let back: (Data?) -> Void = { [weak self] _ in
+                    DispatchQueue.main.async {
+                        self?.model.pending -= 1
+                        self?.refreshHome()
+                    }
+                }
                 switch act {
                 case "toggle": self.backend.send("POST", "/api/tasks/\(id)/toggle", nil, back)
                 case "pin":
