@@ -47,40 +47,57 @@ final class HelperModel: ObservableObject {
     // while a task is being dragged, or a change is on its way, refreshes leave the list alone
     var dragging = false
     var pending = 0
-    var holdTasks: Bool { dragging || pending > 0 || deleted != nil }
-    // Undo delete: a deleted task (with its subtasks) leaves the list at once, but the backend
-    // only hears about it after 5 s, unless Undo puts it back first.
-    struct Deleted { let block: [TaskItem], at: Int }
-    var deleted: Deleted? = nil
+    var holdTasks: Bool { dragging || pending > 0 }
+    // Undo: every delete since the app opened can be undone, newest first (⌘Z). A delete goes to
+    // the backend at once; undoing it adds the task back (text, note, subtasks, tick, pin) where
+    // it was. Only a mass delete (Clear finished) shows the "Undo" bar.
+    struct Deleted { let block: [TaskItem]; let before: Int? } // a task with its subtasks, and what came after it
+    var undoStack: [[Deleted]] = []
     @Published var undoText: String? = nil
-    private var deleteLater: DispatchWorkItem? = nil
-    func deleteWithUndo(_ id: Int) {
-        commitDelete()
-        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
-        let me = tasks[i]
+    var onRestore: ([Deleted]) -> Void = { _ in }
+    private var barLater: DispatchWorkItem? = nil
+    private func cut(_ id: Int) -> Deleted? {
+        guard let me = tasks.first(where: { $0.id == id }) else { return nil }
         let block = me.sub ? [me] : [me] + tasks.filter { $0.parent == id }
+        let sib = tasks.filter { $0.parent == me.parent && $0.sub == me.sub }
+        let i = sib.firstIndex { $0.id == id } ?? 0
+        let before = i + 1 < sib.count ? sib[i + 1].id : nil
         tasks.removeAll { t in block.contains { $0.id == t.id } }
         if let p = me.parent, let k = tasks.firstIndex(where: { $0.id == p }) { tasks[k].kids -= 1 }
-        deleted = Deleted(block: block, at: i)
-        undoText = me.text
-        let w = DispatchWorkItem { [weak self] in self?.commitDelete() }
-        deleteLater = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: w)
+        return Deleted(block: block, before: before)
     }
-    func undoDelete() {
-        deleteLater?.cancel()
-        guard let d = deleted else { return }
-        tasks.insert(contentsOf: d.block, at: min(d.at, tasks.count))
-        if let p = d.block[0].parent, let k = tasks.firstIndex(where: { $0.id == p }) { tasks[k].kids += 1 }
-        deleted = nil
-        undoText = nil
+    func rememberDelete(_ id: Int) {
+        if let d = cut(id) { undoStack.append([d]) }
     }
-    func commitDelete() {
-        deleteLater?.cancel()
-        guard let d = deleted else { return }
-        deleted = nil
+    // Clear finished: finished tasks (with their subtasks) and finished subtasks, in one undo
+    func rememberClear() {
+        let tops = tasks.filter { !$0.sub && $0.done }.map(\.id)
+        let subs = tasks.filter { $0.sub && $0.done && !tops.contains($0.parent ?? -1) }.map(\.id)
+        let group = (subs + tops).compactMap { cut($0) }
+        guard !group.isEmpty else { return }
+        undoStack.append(group)
+        let n = group.reduce(0) { $0 + $1.block.count }
+        showBar("Cleared \(n) finished")
+    }
+    func undo() {
+        guard let group = undoStack.popLast() else { return }
         undoText = nil
-        onTask("deletenow", d.block[0].id, "")
+        // straight back in the list (the backend gives them new ids; the next refresh shows those)
+        for d in group.reversed() {
+            var at = tasks.count
+            if let b = d.before, let j = tasks.firstIndex(where: { $0.id == b }) { at = j }
+            else if let p = d.block[0].parent, let j = tasks.lastIndex(where: { $0.id == p || $0.parent == p }) { at = j + 1 }
+            tasks.insert(contentsOf: d.block, at: at)
+            if let p = d.block[0].parent, let k = tasks.firstIndex(where: { $0.id == p }) { tasks[k].kids += 1 }
+        }
+        onRestore(group)
+    }
+    func showBar(_ text: String) {
+        barLater?.cancel()
+        undoText = text
+        let w = DispatchWorkItem { [weak self] in self?.undoText = nil }
+        barLater = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: w)
     }
     // place a task straight away, as the backend will ("place": parent nil = top level; before
     // nil = at the end of that level). A task moves with its subtasks.
@@ -709,11 +726,11 @@ struct HelperWindow: View {
         }
         .background(c.paper)
         .ignoresSafeArea(.container, edges: .top) // the bar shares the title area with the window's buttons
-        .overlay(alignment: .bottom) { // "Deleted …  Undo", for 5 s after a delete
+        .overlay(alignment: .bottom) { // "Cleared 3 finished  Undo", for 6 s after a mass delete
             if let u = model.undoText {
                 HStack(spacing: 12) {
-                    Text("Deleted “\(u)”").font(KD.font(12, bold: true)).foregroundColor(c.paper).lineLimit(1).truncationMode(.middle)
-                    Button { model.undoDelete() } label: {
+                    Text(u).font(KD.font(12, bold: true)).foregroundColor(c.paper).lineLimit(1).truncationMode(.middle)
+                    Button { model.undo() } label: {
                         Text("Undo").font(KD.font(12, bold: true)).foregroundColor(c.ink)
                             .padding(.horizontal, 10).frame(height: 24)
                             .background(RoundedRectangle(cornerRadius: 5).fill(c.paper))
@@ -1498,7 +1515,7 @@ struct HelperWindow: View {
         guard model.section == "home", drag == nil, editing == nil, noteOpen == nil, addingSub == nil else { return false }
         if e.window?.firstResponder is NSText { return false } // typing in a field
         let cmd = e.modifierFlags.contains(.command), shift = e.modifierFlags.contains(.shift)
-        if cmd && e.charactersIgnoringModifiers == "z" && model.undoText != nil { model.undoDelete(); return true }
+        if cmd && e.charactersIgnoringModifiers == "z" && !model.undoStack.isEmpty { model.undo(); return true }
         let list = visibleTasks
         let cur = list.first { $0.id == selected }
         switch e.keyCode {
@@ -1779,7 +1796,7 @@ struct HelpButton: View {
         ("⌘↑  ⌘↓", "Move it"),
         ("Tab  ⇧Tab", "Into the group above · out of it"),
         ("⌫", "Delete it"),
-        ("⌘Z", "Undo a delete"),
+        ("⌘Z", "Undo a delete (any of them, newest first)"),
         ("Esc", "Let go of the task"),
     ]
     var body: some View {

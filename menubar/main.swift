@@ -779,6 +779,79 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateNeeds()
     }
 
+    // restore: undo deletes by adding the tasks again, one after another: each task where it was
+    // (before the task that came after it), its note, its subtasks, then its tick and pin.
+    // old id → the id a restored task got, so later undos still find their place and parent
+    final class IDMap {
+        private var m: [Int: Int] = [:]
+        private let lock = NSLock()
+        func set(_ old: Int, _ new: Int) { lock.lock(); m[old] = new; lock.unlock() }
+        func live(_ id: Int) -> Int { lock.lock(); defer { lock.unlock() }; var x = id; while let n = m[x] { x = n }; return x }
+    }
+    let restoredIDs = IDMap()
+
+    func restore(_ group: [HelperModel.Deleted]) {
+        model.pending += 1
+        let ids = restoredIDs
+        var steps: [(@escaping () -> Void) -> Void] = []
+        func newID(_ d: Data?) -> Int? {
+            (d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })?["id"] as? Int
+        }
+        for d in group {
+            let head = d.block[0]
+            final class Box { var id: Int? = nil }
+            let made = Box()
+            steps.append { next in
+                var body: [String: Any] = ["profile": self.currentList, "text": head.text]
+                if !head.notes.isEmpty { body["notes"] = head.notes }
+                if let p = head.parent { body["parent_id"] = ids.live(p) }
+                self.backend.post("/api/tasks", body) { data in
+                    made.id = newID(data)
+                    if let n = made.id { ids.set(head.id, n) }
+                    next()
+                }
+            }
+            steps.append { next in
+                guard let id = made.id else { return next() }
+                self.backend.post("/api/tasks/\(id)/place", ["parent_id": head.parent.map { ids.live($0) } as Any? ?? NSNull(),
+                                                              "before": d.before.map { ids.live($0) } as Any? ?? NSNull()]) { _ in next() }
+            }
+            var kidIDs: [(HelperModel.TaskItem, Box)] = []
+            for k in d.block.dropFirst() {
+                let kb = Box()
+                kidIDs.append((k, kb))
+                steps.append { next in
+                    guard let id = made.id else { return next() }
+                    var body: [String: Any] = ["profile": self.currentList, "text": k.text, "parent_id": id]
+                    if !k.notes.isEmpty { body["notes"] = k.notes }
+                    self.backend.post("/api/tasks", body) { data in
+                        kb.id = newID(data)
+                        if let n = kb.id { ids.set(k.id, n) }
+                        next()
+                    }
+                }
+            }
+            steps.append { next in // ticks: a ticked task ticks its subtasks too, so only one way round
+                guard let id = made.id else { return next() }
+                var calls = (head.done ? [id] : kidIDs.filter { $0.0.done }.compactMap { $0.1.id }).map { "/api/tasks/\($0)/toggle" }
+                if head.pinned { calls.append("/api/tasks/\(id)/pin") }
+                func run(_ i: Int) {
+                    guard i < calls.count else { return next() }
+                    self.backend.send("POST", calls[i], nil) { _ in run(i + 1) }
+                }
+                run(0)
+            }
+        }
+        func go(_ i: Int) {
+            guard i < steps.count else {
+                DispatchQueue.main.async { self.model.pending -= 1; self.refreshHome() }
+                return
+            }
+            steps[i]({ go(i + 1) })
+        }
+        go(0)
+    }
+
     // What needs the user, at the top of Home
     func updateNeeds() {
         var n: [HelperModel.Need] = []
@@ -794,7 +867,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ n: Notification) {
-        model.commitDelete() // a delete waiting for Undo goes through now
         NSApp.setActivationPolicy(.accessory)
     }
 
@@ -894,7 +966,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             model.onTask = { [weak self] act, id, text in
                 guard let self else { return }
-                if act == "delete" { self.model.deleteWithUndo(id); return } // sent after 5 s ("deletenow")
+                if act == "delete" { self.model.rememberDelete(id) } // gone from the list now; ⌘Z brings it back
                 // straight away here; the backend confirms with the next refresh
                 if let i = self.model.tasks.firstIndex(where: { $0.id == id }) {
                     switch act {
@@ -904,10 +976,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     default: break
                     }
                 }
-                if act == "clear" { // finished tasks go, with their subtasks
-                    let doneTops = Set(self.model.tasks.filter { !$0.sub && $0.done }.map(\.id))
-                    self.model.tasks.removeAll { t in t.done || doneTops.contains(t.parent ?? -1) }
-                }
+                if act == "clear" { self.model.rememberClear() } // finished tasks go, with their subtasks; Undo brings them back
                 if act == "place" {
                     let p = text.split(separator: "|", omittingEmptySubsequences: false).map { Int($0) }
                     self.model.applyPlace(id, parent: p.first ?? nil, before: p.count > 1 ? p[1] : nil)
@@ -926,7 +995,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.backend.send("POST", pinned ? "/api/unpin/\(self.currentList)" : "/api/tasks/\(id)/pin", nil, back)
                 case "up", "down": self.backend.send("POST", "/api/tasks/\(id)/move/\(act)", nil, back)
                 case "rename": self.backend.send("PATCH", "/api/tasks/\(id)", ["text": text], back)
-                case "deletenow": self.backend.send("DELETE", "/api/tasks/\(id)", nil, back)
+                case "delete": self.backend.send("DELETE", "/api/tasks/\(id)", nil, back)
                 case "notes": self.backend.send("PATCH", "/api/tasks/\(id)", ["notes": text], back)
                 case "clear": self.backend.post("/api/tasks/clear", ["profile": self.currentList, "done_only": true], back)
                 case "addsub": self.backend.post("/api/tasks", ["profile": self.currentList, "text": text, "parent_id": id], back)
@@ -937,6 +1006,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
             }
             model.onRecheck = { [weak self] in self?.refreshHome() }
+            model.onRestore = { [weak self] group in self?.restore(group) }
             model.onChime = { [weak self] on in
                 self?.model.chime = on
                 self?.backend.post("/api/pomodoro", ["action": "sound", "on": on])
@@ -981,7 +1051,6 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ n: Notification) {
-        model.commitDelete()
         quitting = true
         stop()
         backend.stopServer()
