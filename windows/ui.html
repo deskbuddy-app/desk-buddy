@@ -78,6 +78,13 @@ body.dragging,body.dragging *{cursor:grabbing!important}body.dragging .task:hove
 .donebar{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--grey)}
 .donebar button{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:0;border-radius:6px;background:var(--hover);color:var(--grey);font:inherit;font-size:12px;font-weight:700;cursor:pointer}.donebar button:hover{background:var(--raised);color:var(--ink)}
 .donebar .q{color:var(--ink);font-weight:700;margin-right:2px}.donebar button.yes{background:var(--ink);color:var(--paper)}.donebar button.yes:hover{background:var(--ink);color:var(--paper);opacity:.85}.donebar button.plain{background:none}.donebar button.plain:hover{background:var(--hover)}
+.helpw{position:relative;flex:none}
+.helpq{width:20px;height:20px;border-radius:50%;border:0;padding:0;background:var(--hover);color:var(--grey);font:inherit;font-size:12px;font-weight:700;cursor:pointer;display:grid;place-items:center}.helpq:hover,.helpq.open{background:var(--raised);color:var(--ink)}
+.helppop{position:absolute;top:28px;right:0;z-index:50;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.18);padding:16px;width:max-content;max-width:min(420px,80vw)}
+.helppop b{display:block;font-size:13px;margin-bottom:10px}
+.helppop .g{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;align-items:center}
+.helppop .k{justify-self:start;font-size:12px;font-weight:700;background:var(--hover);border-radius:4px;padding:0 6px;height:20px;line-height:20px;white-space:nowrap}
+.helppop .d{font-size:12px;color:var(--grey)}
 #undobar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:min(520px,90vw);background:var(--ink);color:var(--paper);border-radius:8px;padding:6px 6px 6px 14px;font-size:13px;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:60}
 #undobar .m{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #undobar button{flex:none;border:0;background:var(--paper);color:var(--ink);font:inherit;font-weight:700;font-size:12px;height:26px;padding:0 12px;border-radius:5px;cursor:pointer}
@@ -348,11 +355,10 @@ function homePage() {
   }
   const sw = oneList() ? "" : seg([pcLabel(), "Mac"], ["home", "work"], l, fn((v) => { list = v; render(); }));
   fid = 0;
-  return needsHTML + `<div style="display:flex;align-items:center;gap:14px"><h1 style="flex:1">${oneList() ? "Tasks" : {home: pcLabel() + " list", work: "Mac list"}[l]}</h1>${sw}</div>
+  return needsHTML + `<div style="display:flex;align-items:center;gap:14px"><h1 style="flex:1">${oneList() ? "Tasks" : {home: pcLabel() + " list", work: "Mac list"}[l]}</h1>${tasks.length ? helpHTML() : ""}${sw}</div>
 ${kl}
 <label class="addbox"><span class="plus">+</span><input type="text" id="newtask" placeholder="Add a task" aria-label="Add a task">${whereBtn()}<button class="go hide" id="addgo" title="Add (or press Enter)">Add</button></label>
-<div id="tasklist">${rows || `<p class="sub" style="margin-top:12px">${hideDone && nDone ? "Everything's finished." : "No tasks yet. Add one above."}</p>`}</div>${doneBar}<div class="endzone"></div>
-<p class="sub" style="margin-top:8px">Click a task to edit it. Drag to move it: right puts it in the group above, left takes it out. Keys: ↑ ↓ pick a task, Space ticks it, Enter renames, Ctrl+↑ ↓ moves, Tab / Shift+Tab nests, Delete deletes.</p>`;
+<div id="tasklist">${rows || `<p class="sub" style="margin-top:12px">${hideDone && nDone ? "Everything's finished." : "No tasks yet. Add one above."}</p>`}</div>${doneBar}<div class="endzone"></div>`;
 }
 // where new tasks go: the top of the list, or the bottom (just above the finished ones)
 let addAtTop = false;
@@ -377,6 +383,7 @@ function wireWhere() {
 }
 function wireHome() {
   const nt = $("#newtask"), go = $("#addgo");
+  const hq = $(".helpq"); if (hq) hq.onclick = (e) => { e.stopPropagation(); helpOpen = !helpOpen; render(); };
   wireWhere();
   if (nt) {
     nt.addEventListener("input", () => go.classList.toggle("hide", !nt.value.trim()));
@@ -682,6 +689,35 @@ async function doneAct(a) {
   }
   render();
 }
+
+// ---- the round "?" by the list's title: how to use the list, mouse and keys
+let helpOpen = false;
+const HELP_ROWS = [
+  ["Click", "Rename a task"],
+  ["Drag", "Move it · right: into the group above · left: out"],
+  ["↑  ↓", "Pick a task"],
+  ["Space", "Tick it"],
+  ["Enter", "Rename it"],
+  ["Ctrl+↑  Ctrl+↓", "Move it"],
+  ["Tab  Shift+Tab", "Into the group above · out of it"],
+  ["Delete", "Delete it"],
+  ["Ctrl+Z", "Undo a delete"],
+  ["Esc", "Let go of the task"],
+];
+function helpHTML() {
+  return `<span class="helpw"><button class="helpq${helpOpen ? " open" : ""}" title="How to use the list" aria-label="How to use the list" aria-expanded="${helpOpen}">?</button>${helpOpen
+    ? `<div class="helppop" role="dialog" aria-label="Using the list"><b>Using the list</b><div class="g">${HELP_ROWS.map(([k, d]) => `<span class="k">${k}</span><span class="d">${d}</span>`).join("")}</div></div>` : ""}</span>`;
+}
+const closeHelp = () => { if (helpOpen) { helpOpen = false; render(); } };
+document.addEventListener("mousedown", (e) => { if (helpOpen && !e.target.closest(".helpw")) closeHelp(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && helpOpen) { e.preventDefault(); e.stopImmediatePropagation(); closeHelp(); return; }
+  // Ctrl+Z brings back a task just deleted (while its Undo bar is up), unless you're typing
+  const a = document.activeElement;
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && pendingDel && !(a && a.matches("input,textarea,select,[contenteditable]"))) {
+    e.preventDefault(); e.stopImmediatePropagation(); undoDelete();
+  }
+}, true);
 
 // ---- keys on Home (when nothing's being typed in): ↑ ↓ pick a task, Space ticks it, Enter renames,
 // Ctrl+↑ ↓ moves it, Tab puts it in the group above, Shift+Tab takes it out, Delete deletes, Esc
