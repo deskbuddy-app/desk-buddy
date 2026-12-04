@@ -717,6 +717,8 @@ struct HelperWindow: View {
 
     @State private var newTask = ""
     @FocusState private var newFocus: Bool
+    @AppStorage("addAtTop") private var addAtTop = false
+    @State private var addHover = false
     @State private var sideHover: String? = nil
     @AppStorage("foldedTasks") private var foldedRaw = "" // parent tasks with their subtasks hidden, "3,17"
     var foldedIDs: Set<Int> { Set(foldedRaw.split(separator: ",").compactMap { Int($0) }) }
@@ -1035,6 +1037,18 @@ struct HelperWindow: View {
                 .focused($newFocus)
                 .onSubmit { addTask(); newFocus = true }
                 .onExitCommand { newTask = ""; newFocus = false }
+            // where new tasks go (issue #9): the top, or the bottom above the finished ones
+            Button { addAtTop.toggle() } label: {
+                Image(systemName: addAtTop ? "arrow.up.to.line" : "arrow.down.to.line")
+                    .font(.system(size: 11, weight: .semibold)).foregroundColor(c.grey)
+                    .frame(width: 24, height: 24)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(addHover ? c.paper : Color.clear))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { addHover = $0 }
+            .help(addAtTop ? "New tasks go at the top. Click for the bottom." : "New tasks go at the bottom, above finished ones. Click for the top.")
+            .accessibilityLabel(addAtTop ? "New tasks go at the top" : "New tasks go at the bottom")
             if typed {
                 Button(action: addTask) {
                     Text("Add").font(KD.font(12, bold: true)).foregroundColor(c.paper)

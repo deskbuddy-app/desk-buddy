@@ -858,10 +858,11 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             model.onUninstall = { [weak self] in self?.uninstall() }
             model.onAddTask = { [weak self] text in
                 guard let self else { return }
-                // new tasks go above the finished ones at the bottom of the list (issue #9)
+                // new tasks go at the top, or at the bottom above the finished ones (issue #9)
                 let tops = self.model.tasks.filter { !$0.sub }
                 let firstDone = tops.lastIndex { !$0.done }.map { $0 + 1 } ?? 0
-                let before = firstDone < tops.count ? tops[firstDone].id : nil
+                let before = UserDefaults.standard.bool(forKey: "addAtTop") ? tops.first?.id // the user's choice: the top
+                    : firstDone < tops.count ? tops[firstDone].id : nil
                 self.backend.post("/api/tasks", ["profile": self.currentList, "text": text]) { [weak self] data in
                     if let before, let data, let r = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let id = r["id"] as? Int {
                         self?.backend.post("/api/tasks/\(id)/place", ["parent_id": NSNull(), "before": before]) { [weak self] _ in
