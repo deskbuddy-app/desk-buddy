@@ -193,7 +193,6 @@ async function loadData() {
   if (!info.connected) return;
   const [s, st, ks, kst, p] = await Promise.all([api("GET", "/api/state"), api("GET", "/api/settings"), api("GET", "/api/kindle/settings"), api("GET", "/api/kindle/status"), api("GET", "/api/pomodoro")]);
   if (s.tasks && !dragging && !pending) { // not mid-drag, nor with a change still on its way
-    if (pendingDel && s.tasks[pendingDel.list]) s.tasks[pendingDel.list] = s.tasks[pendingDel.list].filter((t) => !pendingDel.ids.includes(t.id)); // waiting to be deleted (Undo)
     state = s;
   }
   if (st && !st.error) settings = st;
@@ -335,9 +334,9 @@ function homePage() {
   const rows = top.map((t) => { const ks = kids(t.id); return trow(t, false, ks) + (foldedTasks.has(t.id) ? "" : shown(ks).map((k) => trow(k, true, [])).join("")); }).join("");
   // under the list: hide / show the finished ones, and clear them
   // finished tasks, plus finished subtasks of unfinished ones (what Hide hides and Clear removes)
-  const nDone = allTop.reduce((n, t) => n + (t.done ? 1 : kids(t.id).filter((k) => k.done).length), 0);
+  const nDone = allTop.reduce((n, t) => n + (t.done ? 1 : 0) + kids(t.id).filter((k) => k.done).length, 0); // every ticked task, subtasks too
   const doneBar = !nDone && !hideDone ? "" : `<div class="donebar">${confirmClear && nDone
-    ? `<span class="q">Clear ${nDone} finished for good?</span><button class="yes" data-done="yes">${ICON.trash}Clear</button><button class="plain" data-done="no">Cancel</button>`
+    ? `<span class="q">Clear ${nDone} finished?</span><button class="yes" data-done="yes">${ICON.trash}Clear</button><button class="plain" data-done="no">Cancel</button>`
     : `<button data-done="hide">${hideDone ? `${ICON.eye}Show finished (${nDone})` : `${ICON.eyeOff}Hide finished`}</button>${nDone ? `<button data-done="clear">${ICON.trash}Clear finished</button>` : ""}`}</div>`;
   // what needs you, each with what to do about it
   const needs = [];
@@ -632,47 +631,99 @@ function wireNote() {
   ta.addEventListener("blur", () => { if (!redrawing && ta.isConnected) finish(true); }); // not when a redraw removed it
 }
 
-// ---- deleting, with Undo: the task goes from the list at once, and a bar offers Undo for 5 s; only
-// then is it deleted. Another delete, or closing the window, deletes the waiting one straight away.
-let pendingDel = null;
-function deleteTask(id) {
-  if (pendingDel) commitDelete();
-  const l = curList(), ts = state?.tasks[l]; if (!ts) return;
-  const me = ts.find((t) => t.id === id); if (!me) return;
-  const items = ts.filter((t) => t.id === id || t.parent_id === id);
-  state.tasks[l] = ts.filter((t) => !items.includes(t));
-  if (items.some((t) => t.id === selId)) selId = null;
-  if (noteOpen && items.some((t) => t.id === noteOpen)) noteOpen = null;
-  pendingDel = {list: l, ids: items.map((t) => t.id), items, timer: setTimeout(commitDelete, 5000)};
-  showUndo(me.text);
-  render();
+// ---- deleting, and undoing it. A delete goes to the server at once, with no bar. Ctrl+Z undoes any
+// delete since the window opened, newest first, by adding the tasks again where they were (text,
+// note, subtasks, tick, pin). Only a mass delete (Clear finished) shows the Undo bar.
+const undoStack = [];      // {list, group: [{block: [task, ...its subtasks], before: id of the task after it}]}
+const idMap = new Map();   // old id → the id a restored task got, so later undos still find their place
+const live = (id) => { let x = id, n = 0; while (idMap.has(x) && n++ < 1000) x = idMap.get(x); return x; };
+// cut: take a task (with its subtasks) out of the list, remembering what came after it
+function cut(l, id) {
+  const ts = state?.tasks[l]; if (!ts) return null;
+  const me = ts.find((t) => t.id === id); if (!me) return null;
+  const parent = me.parent_id || null;
+  const block = [me, ...(parent ? [] : ts.filter((t) => t.parent_id === id).sort(sortPos))];
+  const sib = ts.filter((t) => (t.parent_id || null) === parent).sort(sortPos);
+  const i = sib.indexOf(me);
+  state.tasks[l] = ts.filter((t) => !block.includes(t));
+  if (block.some((t) => t.id === selId)) selId = null;
+  if (noteOpen && block.some((t) => t.id === noteOpen)) noteOpen = null;
+  return {block: block.map((t) => ({...t})), before: i + 1 < sib.length ? sib[i + 1].id : null};
 }
-async function commitDelete() {
-  const d = pendingDel; if (!d) return;
-  pendingDel = null; clearTimeout(d.timer); $("#undobar")?.remove();
+async function deleteTask(id) {
+  const l = curList(), d = cut(l, id); if (!d) return;
+  undoStack.push({list: l, group: [d]});
+  render();
   pending++;
-  try { await api("DELETE", `/api/tasks/${d.ids[0]}`); } finally { pending--; }
+  try { await api("DELETE", `/api/tasks/${id}`); } finally { pending--; }
   refresh();
 }
-function undoDelete() {
-  const d = pendingDel; if (!d) return;
-  pendingDel = null; clearTimeout(d.timer); $("#undobar")?.remove();
-  if (state?.tasks[d.list]) state.tasks[d.list].push(...d.items); // back where it was (positions kept)
-  selId = d.ids[0];
+// Clear finished: finished subtasks (under unfinished tasks) and finished tasks with their subtasks,
+// as one undo
+async function clearFinished() {
+  const l = curList(), ts = state?.tasks[l] || [];
+  const tops = ts.filter((t) => !t.parent_id && t.done).map((t) => t.id);
+  const subs = ts.filter((t) => t.parent_id && t.done && !tops.includes(t.parent_id)).map((t) => t.id);
+  const group = [...subs, ...tops].map((id) => cut(l, id)).filter(Boolean);
+  if (group.length) {
+    undoStack.push({list: l, group});
+    showBar(`Cleared ${group.reduce((n, d) => n + d.block.filter((t) => t.done).length, 0)} finished`);
+  }
   render();
+  pending++;
+  try { await api("POST", "/api/tasks/clear", {profile: l, done_only: true}); } finally { pending--; }
+  refresh();
 }
-function showUndo(text) {
-  $("#undobar")?.remove();
+async function undo() {
+  const u = undoStack.pop(); if (!u) return;
+  hideBar();
+  const ts = state?.tasks[u.list];
+  if (ts && u.list === curList()) { // back in the list straight away; the refresh after shows the new ids
+    const here = (x) => x == null ? null : ts.some((t) => t.id === x) ? x : ts.some((t) => t.id === live(x)) ? live(x) : null;
+    for (const d of [...u.group].reverse()) {
+      const head = d.block[0];
+      ts.push(...d.block.map((t) => ({...t})));
+      applyPlace(head.id, head.parent_id ? here(head.parent_id) : null, here(d.before));
+    }
+    selId = u.group[u.group.length - 1].block[0].id;
+  }
+  render();
+  pending++;
+  try {
+    for (const d of u.group) {
+      const head = d.block[0];
+      const body = {profile: u.list, text: head.text};
+      if (head.notes) body.notes = head.notes;
+      if (head.parent_id) body.parent_id = live(head.parent_id);
+      const r = await api("POST", "/api/tasks", body);
+      const id = r && r.id; if (!id) continue;
+      idMap.set(head.id, id);
+      if (selId === head.id) selId = id;
+      await api("POST", `/api/tasks/${id}/place`, {parent_id: head.parent_id ? live(head.parent_id) : null, before: d.before ? live(d.before) : null});
+      const kids = [];
+      for (const k of d.block.slice(1)) {
+        const kb = {profile: u.list, text: k.text, parent_id: id};
+        if (k.notes) kb.notes = k.notes;
+        const kr = await api("POST", "/api/tasks", kb);
+        if (kr && kr.id) { idMap.set(k.id, kr.id); kids.push([k, kr.id]); }
+      }
+      // ticks: ticking a task ticks its subtasks too, so either the task or its ticked subtasks
+      for (const t of head.done ? [id] : kids.filter(([k]) => k.done).map(([, n]) => n)) await api("POST", `/api/tasks/${t}/toggle`, {});
+      if (head.pinned) await api("POST", `/api/tasks/${id}/pin`, {});
+    }
+  } finally { pending--; }
+  refresh();
+}
+let barTimer = 0;
+function showBar(text) {
+  hideBar();
   const b = document.createElement("div"); b.id = "undobar"; b.setAttribute("role", "status");
-  b.innerHTML = `<span class="m">Deleted “${esc(text)}”</span><button>Undo</button>`;
-  b.querySelector("button").onclick = undoDelete;
+  b.innerHTML = `<span class="m">${esc(text)}</span><button>Undo</button>`;
+  b.querySelector("button").onclick = undo;
   document.body.appendChild(b);
+  barTimer = setTimeout(hideBar, 6000);
 }
-addEventListener("pagehide", () => {
-  if (!pendingDel) return;
-  fetch(`/ui/api/tasks/${pendingDel.ids[0]}?t=${T}`, {method: "DELETE", keepalive: true});
-  pendingDel = null;
-});
+function hideBar() { clearTimeout(barTimer); $("#undobar")?.remove(); }
 
 // ---- the finished ones: hide / show them, or clear them (asked first, inline) ----
 let hideDone = false, confirmClear = false;
@@ -683,9 +734,7 @@ async function doneAct(a) {
   if (a === "no") confirmClear = false;
   if (a === "yes") {
     confirmClear = false;
-    pending++;
-    try { await api("POST", "/api/tasks/clear", {profile: curList(), done_only: true}); } finally { pending--; }
-    return refresh();
+    return clearFinished();
   }
   render();
 }
@@ -701,7 +750,7 @@ const HELP_ROWS = [
   ["Ctrl+↑  Ctrl+↓", "Move it"],
   ["Tab  Shift+Tab", "Into the group above · out of it"],
   ["Delete", "Delete it"],
-  ["Ctrl+Z", "Undo a delete"],
+  ["Ctrl+Z", "Undo a delete (any of them, newest first)"],
   ["Esc", "Let go of the task"],
 ];
 function helpHTML() {
@@ -712,10 +761,10 @@ const closeHelp = () => { if (helpOpen) { helpOpen = false; render(); } };
 document.addEventListener("mousedown", (e) => { if (helpOpen && !e.target.closest(".helpw")) closeHelp(); });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && helpOpen) { e.preventDefault(); e.stopImmediatePropagation(); closeHelp(); return; }
-  // Ctrl+Z brings back a task just deleted (while its Undo bar is up), unless you're typing
+  // Ctrl+Z undoes the newest delete still on the list of deletes, unless you're typing
   const a = document.activeElement;
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && pendingDel && !(a && a.matches("input,textarea,select,[contenteditable]"))) {
-    e.preventDefault(); e.stopImmediatePropagation(); undoDelete();
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && undoStack.length && !(a && a.matches("input,textarea,select,[contenteditable]"))) {
+    e.preventDefault(); e.stopImmediatePropagation(); undo();
   }
 }, true);
 

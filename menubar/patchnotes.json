@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.5",
+    "date": "2026-12-04",
+    "items": [
+      "Drag tasks like in Notion: grab a task anywhere, see where it will land, and drag it right to put it in a group (also fixes the handles disappearing, thanks quickreactor)",
+      "New tasks go above your finished ones, or right to the top with the arrow in the add field (thanks quickreactor)",
+      "Notes on tasks: add one with the note button, and the Kindle shows it under the task",
+      "Fold a task's subtasks away with its 8/9 count",
+      "Keys for the list: arrows to pick, Space to tick, Tab to group and more (the ? button lists them all)",
+      "Undo any delete with ⌘Z, and hide or clear your finished tasks",
+      "A cleaner look: a proper add field, notices you can act on or close, and a simpler Kindle status line"
+    ]
+  },
+  {
     "version": "1.4",
     "date": "2026-12-01",
     "items": [

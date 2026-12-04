@@ -76,7 +76,7 @@ final class HelperModel: ObservableObject {
         let group = (subs + tops).compactMap { cut($0) }
         guard !group.isEmpty else { return }
         undoStack.append(group)
-        let n = group.reduce(0) { $0 + $1.block.count }
+        let n = group.reduce(0) { $0 + $1.block.filter(\.done).count } // the ticked ones, as the question counted
         showBar("Cleared \(n) finished")
     }
     func undo() {
@@ -1489,7 +1489,7 @@ struct HelperWindow: View {
                 }
                 if finished > 0 {
                     if confirmClear {
-                        Text("Clear \(finished) finished for good?").font(KD.font(12, bold: true)).foregroundColor(c.ink).padding(.leading, 6)
+                        Text("Clear \(finished) finished?").font(KD.font(12, bold: true)).foregroundColor(c.ink).padding(.leading, 6)
                         SmallButton(icon: "trash", title: "Clear", solid: true) { confirmClear = false; model.onTask("clear", 0, "") }
                         SmallButton(title: "Cancel") { confirmClear = false }
                     } else {
