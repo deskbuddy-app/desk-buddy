@@ -1297,8 +1297,11 @@ struct HelperWindow: View {
                             }
                             .help("Click to edit")
                     }
-                    // the row's buttons, on hover; a pinned task keeps its pin showing, filled, in
-                    // the same place (click it to unpin)
+                    // the row's buttons, on hover (a pinned task keeps its pin showing, filled, in the
+                    // same place: click it to unpin), then the subtask count. Buttons and count are
+                    // the same height and 2 pt apart, and the row has the same space around them on
+                    // every side; on a top-level task the count has a fixed slot, so the buttons
+                    // line up from row to row.
                     HStack(spacing: 2) {
                         if !t.sub {
                             RowIcon(symbol: "plus", help: "Add a subtask") { startSub(t.id) }
@@ -1309,34 +1312,19 @@ struct HelperWindow: View {
                         }
                         RowIcon(symbol: "trash", help: "Delete") { model.onTask("delete", t.id, "") }
                             .opacity(show ? 1 : 0).allowsHitTesting(show)
-                    }
-                    .frame(width: 80, alignment: .trailing)
-                    ZStack(alignment: .trailing) { // a fixed slot on every row, so the buttons line up
-                    if !t.sub && t.kids > 0 { // fold / unfold its subtasks
-                        let kids = model.tasks.filter { $0.parent == t.id }
-                        let folded = foldedIDs.contains(t.id)
-                        Button { withAnimation(.easeOut(duration: 0.18)) { setFolded(t.id, !folded) } } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-                                    .rotationEffect(.degrees(folded ? -90 : 0))
-                                Text("\(kids.filter(\.done).count)/\(kids.count)").font(KD.font(11, bold: true))
+                        if !t.sub {
+                            ZStack {
+                                if t.kids > 0 { foldBadge(t, c) }
                             }
-                            .foregroundColor(c.grey)
-                            .foregroundColor(hovered == t.id ? c.ink : c.grey)
-                            .padding(.horizontal, 6).frame(height: 18)
-                            .background(RoundedRectangle(cornerRadius: 5).fill(hovered == t.id ? c.raised : c.hover))
-                            .contentShape(Rectangle())
+                            .frame(width: 46)
                         }
-                        .buttonStyle(.plain).fixedSize()
-                        .help(folded ? "Show its subtasks" : "Hide its subtasks")
-                        .accessibilityLabel(folded ? "Show its subtasks" : "Hide its subtasks")
                     }
-                    }
-                    .frame(width: t.sub ? 0 : 54, alignment: .trailing) // subtasks never have one
                 }
                 .frame(minHeight: t.sub ? 26 : 30)
                 .padding(.vertical, t.sub ? 2 : 3)
-                .padding(.leading, 8).padding(.trailing, 9) // the same space at the sides as above and below the tick and the badge
+                // the same space at the sides as above and below: the tick's circle on the left,
+                // the buttons and count (22 pt high) on the right
+                .padding(.leading, t.sub ? 5 : 8).padding(.trailing, t.sub ? 4 : 7)
                 .background(RoundedRectangle(cornerRadius: 6).fill(hovered == t.id || editing == t.id ? c.hover : Color.clear))
                 .padding(.vertical, 1)
             }
@@ -1370,6 +1358,26 @@ struct HelperWindow: View {
             Divider()
             Button("Delete") { model.onTask("delete", t.id, "") }
         }
+    }
+
+    // foldBadge: a parent task's "⌄ 8/9"; click to hide or show its subtasks
+    func foldBadge(_ t: HelperModel.TaskItem, _ c: Ink) -> some View {
+        let kids = model.tasks.filter { $0.parent == t.id }
+        let folded = foldedIDs.contains(t.id)
+        return Button { withAnimation(.easeOut(duration: 0.18)) { setFolded(t.id, !folded) } } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                    .rotationEffect(.degrees(folded ? -90 : 0))
+                Text("\(kids.filter(\.done).count)/\(kids.count)").font(KD.font(11, bold: true))
+            }
+            .foregroundColor(hovered == t.id ? c.ink : c.grey)
+            .frame(width: 46, height: 22)
+            .background(RoundedRectangle(cornerRadius: 5).fill(hovered == t.id ? c.raised : c.hover))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(folded ? "Show its subtasks" : "Hide its subtasks")
+        .accessibilityLabel(folded ? "Show its subtasks" : "Hide its subtasks")
     }
 
     func iconButton(_ symbol: String, _ help: String, _ c: Ink, _ action: @escaping () -> Void) -> some View {

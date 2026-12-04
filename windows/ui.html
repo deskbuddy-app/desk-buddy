@@ -40,7 +40,7 @@ select{font:inherit;font-weight:700;font-size:12px;height:26px;padding:0 6px;bor
 input[type=text]{font:inherit;font-size:14px;border:0;border-bottom:1px solid var(--ink);background:none;color:var(--ink);padding:6px 1px;outline:none;width:100%;user-select:text}
 .add{display:flex;gap:10px;align-items:center;margin:14px 0 6px}
 /* Add a task: a field like the ones in Things or Reminders */
-.addbox{display:flex;align-items:center;gap:8px;height:36px;padding:0 6px 0 10px;margin:14px 0 8px;border-radius:8px;background:var(--hover);border:1px solid var(--line);cursor:text}
+.addbox{display:flex;align-items:center;gap:8px;height:36px;padding:0 6px 0 8px;margin:14px 0 8px;border-radius:8px;background:var(--hover);border:1px solid var(--line);cursor:text}
 .addbox:focus-within{border-color:var(--ink);box-shadow:0 0 0 .5px var(--ink)}
 .addbox .plus{width:20px;text-align:center;color:var(--grey);font-size:16px;font-weight:700;line-height:1}.addbox:focus-within .plus{color:var(--ink)}
 .addbox input[type=text]{border:0;padding:0;height:34px;flex:1}
@@ -48,7 +48,7 @@ input[type=text]{font:inherit;font-size:14px;border:0;border-bottom:1px solid va
 .addbox .go{border:0;background:var(--ink);color:var(--paper);font-weight:700;font-size:12px;height:24px;padding:0 12px;border-radius:5px;cursor:pointer}
 /* tasks: no dividers, a rounded hover (like Notion) */
 #tasklist{position:relative}
-.task{display:flex;align-items:center;gap:10px;padding:6px 9px 6px 8px;margin:1px 0;border-radius:6px;position:relative;touch-action:none}
+.task{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 7px;margin:1px 0;border-radius:6px;position:relative;touch-action:none}
 .task.sub{margin-left:30px}
 .task:hover{background:var(--hover)}
 .task.lifted{opacity:.35}
@@ -57,8 +57,8 @@ body.dragging,body.dragging *{cursor:grabbing!important}body.dragging .task:hove
 #dropline::before{content:"";position:absolute;left:-3.5px;top:-3.5px;width:5px;height:5px;border:2px solid var(--ink);border-radius:50%;background:var(--paper)}
 #ghost{position:fixed;z-index:50;pointer-events:none;display:flex;align-items:center;gap:10px;padding:0 10px;background:var(--paper);border:1px solid var(--line);border-radius:6px;box-shadow:0 3px 10px rgba(0,0,0,.18);opacity:.92;font-size:14px;max-width:420px;white-space:nowrap;overflow:hidden}
 #ghost .c{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--ink);flex:none}#ghost .n{color:var(--grey);font-size:11px}
-.foldslot{width:54px;flex:none;display:flex;justify-content:flex-end}
-.foldpill{border:0;background:var(--hover);color:var(--grey);font:inherit;font-size:11px;font-weight:700;border-radius:5px;padding:0 6px;height:18px;cursor:pointer;flex:none;display:inline-flex;align-items:center;gap:3px}.task:hover .foldpill{background:var(--raised);color:var(--ink)}
+.foldslot{width:46px;flex:none;display:flex;margin-left:-8px}
+.foldpill{border:0;background:var(--hover);color:var(--grey);font:inherit;font-size:11px;font-weight:700;border-radius:5px;padding:0;width:46px;height:22px;cursor:pointer;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:3px}.task:hover .foldpill{background:var(--raised);color:var(--ink)}
 .klink{display:flex;align-items:center;gap:6px;color:var(--grey);font-size:12px;margin-top:4px}.klink .dot{width:7px;height:7px;border-radius:50%;background:var(--soft)}.klink .dot.on{background:var(--green)}.klink b{color:var(--ink)}
 .tick{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--ink);background:none;flex:none;cursor:pointer;display:grid;place-items:center;padding:0;color:var(--paper);font-size:11px;font-weight:700}
 .task.done .tick{background:var(--ink)}
@@ -66,7 +66,7 @@ body.dragging,body.dragging *{cursor:grabbing!important}body.dragging .task:hove
 .txedit{flex:1;min-width:0;font:inherit;font-size:14px;border:0;outline:0;background:none;padding:0;margin:0;color:var(--ink);height:20px}
 .grip{position:absolute;left:-20px;top:50%;transform:translateY(-50%);width:16px;color:var(--soft);cursor:grab;opacity:0;user-select:none;text-align:center;font-size:13px;line-height:20px}.task:hover .grip{opacity:1}.grip:active{cursor:grabbing}
 .task.done .tx{text-decoration:line-through;color:var(--soft)}
-.acts{display:flex;gap:2px;width:96px;justify-content:flex-end;flex:none;visibility:hidden}.task:hover .acts{visibility:visible}
+.acts{display:flex;gap:2px;width:76px;justify-content:flex-end;flex:none;visibility:hidden}.task:hover .acts{visibility:visible}
 .ic{border:0;background:none;color:var(--grey);cursor:pointer;width:24px;height:22px;padding:0;border-radius:5px;display:grid;place-items:center}.ic:hover{background:var(--raised);color:var(--ink)}.ic.keep{visibility:visible;color:var(--ink)}
 .endzone{height:40px}
 /* notices at the top of Home: what to do about it, and ✕ to hide it */
