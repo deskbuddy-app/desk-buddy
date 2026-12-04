@@ -1296,6 +1296,16 @@ struct HelperWindow: View {
                             }
                             .help("Click to edit")
                     }
+                    if t.pinned {
+                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundColor(c.ink).help("Pinned: “Now working on” on the Kindle")
+                    }
+                    HStack(spacing: 0) {
+                        if !t.sub { iconButton("plus", "Add a subtask", c) { startSub(t.id) } }
+                        if !t.sub { iconButton(t.pinned ? "pin.slash" : "pin", t.pinned ? "Unpin" : "Pin to the Kindle", c) { model.onTask("pin", t.id, "") } }
+                        iconButton("trash", "Delete", c) { model.onTask("delete", t.id, "") }
+                    }
+                    .frame(width: 72, alignment: .trailing)
+                    .opacity(show ? 1 : 0).allowsHitTesting(show)
                     if !t.sub && t.kids > 0 { // fold / unfold its subtasks
                         let kids = model.tasks.filter { $0.parent == t.id }
                         let folded = foldedIDs.contains(t.id)
@@ -1314,16 +1324,6 @@ struct HelperWindow: View {
                         .help(folded ? "Show its subtasks" : "Hide its subtasks")
                         .accessibilityLabel(folded ? "Show its subtasks" : "Hide its subtasks")
                     }
-                    if t.pinned {
-                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundColor(c.ink).help("Pinned: “Now working on” on the Kindle")
-                    }
-                    HStack(spacing: 0) {
-                        if !t.sub { iconButton("plus", "Add a subtask", c) { startSub(t.id) } }
-                        if !t.sub { iconButton(t.pinned ? "pin.slash" : "pin", t.pinned ? "Unpin" : "Pin to the Kindle", c) { model.onTask("pin", t.id, "") } }
-                        iconButton("trash", "Delete", c) { model.onTask("delete", t.id, "") }
-                    }
-                    .frame(width: 72, alignment: .trailing)
-                    .opacity(show ? 1 : 0).allowsHitTesting(show)
                 }
                 .frame(minHeight: t.sub ? 26 : 30)
                 .padding(.vertical, t.sub ? 2 : 3).padding(.horizontal, 6)
