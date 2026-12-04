@@ -41,12 +41,47 @@ final class HelperModel: ObservableObject {
         var sub: Bool // a subtask (shown under its task)
         var parent: Int? = nil
         var kids = 0 // how many subtasks it has
+        var notes = "" // shown under it on the Kindle
     }
     @Published var tasks: [TaskItem] = [] // the list the Kindle shows, parents each followed by their subtasks
     // while a task is being dragged, or a change is on its way, refreshes leave the list alone
     var dragging = false
     var pending = 0
-    var holdTasks: Bool { dragging || pending > 0 }
+    var holdTasks: Bool { dragging || pending > 0 || deleted != nil }
+    // Undo delete: a deleted task (with its subtasks) leaves the list at once, but the backend
+    // only hears about it after 5 s, unless Undo puts it back first.
+    struct Deleted { let block: [TaskItem], at: Int }
+    var deleted: Deleted? = nil
+    @Published var undoText: String? = nil
+    private var deleteLater: DispatchWorkItem? = nil
+    func deleteWithUndo(_ id: Int) {
+        commitDelete()
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        let me = tasks[i]
+        let block = me.sub ? [me] : [me] + tasks.filter { $0.parent == id }
+        tasks.removeAll { t in block.contains { $0.id == t.id } }
+        if let p = me.parent, let k = tasks.firstIndex(where: { $0.id == p }) { tasks[k].kids -= 1 }
+        deleted = Deleted(block: block, at: i)
+        undoText = me.text
+        let w = DispatchWorkItem { [weak self] in self?.commitDelete() }
+        deleteLater = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: w)
+    }
+    func undoDelete() {
+        deleteLater?.cancel()
+        guard let d = deleted else { return }
+        tasks.insert(contentsOf: d.block, at: min(d.at, tasks.count))
+        if let p = d.block[0].parent, let k = tasks.firstIndex(where: { $0.id == p }) { tasks[k].kids += 1 }
+        deleted = nil
+        undoText = nil
+    }
+    func commitDelete() {
+        deleteLater?.cancel()
+        guard let d = deleted else { return }
+        deleted = nil
+        undoText = nil
+        onTask("deletenow", d.block[0].id, "")
+    }
     // place a task straight away, as the backend will ("place": parent nil = top level; before
     // nil = at the end of that level). A task moves with its subtasks.
     func applyPlace(_ id: Int, parent: Int?, before: Int?) {
@@ -674,6 +709,26 @@ struct HelperWindow: View {
         }
         .background(c.paper)
         .ignoresSafeArea(.container, edges: .top) // the bar shares the title area with the window's buttons
+        .overlay(alignment: .bottom) { // "Deleted …  Undo", for 5 s after a delete
+            if let u = model.undoText {
+                HStack(spacing: 12) {
+                    Text("Deleted “\(u)”").font(KD.font(12, bold: true)).foregroundColor(c.paper).lineLimit(1).truncationMode(.middle)
+                    Button { model.undoDelete() } label: {
+                        Text("Undo").font(KD.font(12, bold: true)).foregroundColor(c.ink)
+                            .padding(.horizontal, 10).frame(height: 24)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(c.paper))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("Undo (⌘Z)")
+                }
+                .padding(.leading, 14).padding(.trailing, 6).frame(height: 36).frame(maxWidth: 420)
+                .background(RoundedRectangle(cornerRadius: 8).fill(c.ink))
+                .shadow(color: .black.opacity(0.2), radius: 10, y: 4)
+                .padding(.bottom, 18)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.undoText)
     }
 
     func sidebar(_ c: Ink) -> some View {
@@ -730,8 +785,18 @@ struct HelperWindow: View {
     }
     var visibleTasks: [HelperModel.TaskItem] {
         let f = foldedIDs
-        return model.tasks.filter { !($0.sub && f.contains($0.parent ?? -1)) }
+        let doneTops = Set(model.tasks.filter { !$0.sub && $0.done }.map(\.id))
+        return model.tasks.filter { t in
+            !(t.sub && f.contains(t.parent ?? -1)) && !(hideDone && (t.done || doneTops.contains(t.parent ?? -1)))
+        }
     }
+    @AppStorage("hideDone") private var hideDone = false
+    @State private var confirmClear = false
+    @State private var noteOpen: Int? = nil
+    @State private var noteText = ""
+    @FocusState private var noteFocus: Bool
+    @State private var selected: Int? = nil // picked with the arrow keys
+    @State private var keyMonitor: Any? = nil
 
     static let alert = Color(red: 0.88, green: 0.27, blue: 0.22)
 
@@ -1071,6 +1136,7 @@ struct HelperWindow: View {
         VStack(spacing: 0) {
             ForEach(visibleTasks) { t in
                 taskRow(t, c)
+                if noteOpen == t.id { noteEditor(t, c) }
                 // the new-subtask field: under the group's last subtask (or the task, without any)
                 if let p = addingSub, t.id == (model.tasks.last(where: { $0.parent == p })?.id ?? p) {
                     subField(p, c)
@@ -1081,10 +1147,15 @@ struct HelperWindow: View {
         .coordinateSpace(name: "tasks")
         .onPreferenceChange(RowFrames.self) { rowFrames = $0 }
         .overlay(alignment: .topLeading) { dragOverlay(c) }
-        .padding(.bottom, 40) // room to drop at the very end
+        .animation(drag == nil ? .easeOut(duration: 0.2) : nil, value: visibleTasks.map(\.id)) // rows glide to their new places
+        .onAppear(perform: installKeys)
+        .onDisappear(perform: removeKeys)
+        .padding(.bottom, 8)
+        finishedBar(c)
+            .padding(.bottom, 28) // room to drop at the very end
         if !model.tasks.isEmpty {
-            Text("Click a task to edit it. To move one, drag it up or down; drag right to put it in the group above, left to take it out. Esc cancels. Right-click for more.")
-                .font(KD.font(11)).foregroundColor(c.grey)
+            Text("Click a task to rename it; drag to move it (right: into the group above, left: out). Keys: ↑ ↓ pick a task, Space ticks, Return renames, ⌘↑ ⌘↓ move, Tab / ⇧Tab group, ⌫ deletes, ⌘Z undoes it. Right-click for more.")
+                .font(KD.font(11)).foregroundColor(c.grey).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -1297,6 +1368,13 @@ struct HelperWindow: View {
                             }
                             .help("Click to edit")
                     }
+                    if !t.notes.isEmpty && noteOpen != t.id { // it has a note: click to read it
+                        Button { openNote(t) } label: {
+                            Image(systemName: "text.alignleft").font(.system(size: 10, weight: .semibold)).foregroundColor(c.grey)
+                                .frame(width: 18, height: 18).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).help(t.notes).accessibilityLabel("Note")
+                    }
                     // the row's buttons, on hover (a pinned task keeps its pin showing, filled, in the
                     // same place: click it to unpin), then the subtask count. Buttons and count are
                     // the same height and 2 pt apart, and the row has the same space around them on
@@ -1306,6 +1384,10 @@ struct HelperWindow: View {
                         if !t.sub {
                             RowIcon(symbol: "plus", help: "Add a subtask") { startSub(t.id) }
                                 .opacity(show ? 1 : 0).allowsHitTesting(show)
+                        }
+                        RowIcon(symbol: "text.alignleft", help: t.notes.isEmpty ? "Add a note (the Kindle shows it under the task)" : "Edit the note") { openNote(t) }
+                            .opacity(show ? 1 : 0).allowsHitTesting(show)
+                        if !t.sub {
                             RowIcon(symbol: t.pinned ? "pin.fill" : "pin", on: t.pinned,
                                     help: t.pinned ? "Pinned: the Kindle shows it as “Now working on”. Click to unpin." : "Pin: the Kindle shows it as “Now working on”") { model.onTask("pin", t.id, "") }
                                 .opacity(show || t.pinned ? 1 : 0).allowsHitTesting(show || t.pinned)
@@ -1325,7 +1407,8 @@ struct HelperWindow: View {
                 // the same space at the sides as above and below: the tick's circle on the left,
                 // the buttons and count (22 pt high) on the right
                 .padding(.leading, t.sub ? 5 : 8).padding(.trailing, t.sub ? 4 : 7)
-                .background(RoundedRectangle(cornerRadius: 6).fill(hovered == t.id || editing == t.id ? c.hover : Color.clear))
+                .background(RoundedRectangle(cornerRadius: 6).fill(hovered == t.id || editing == t.id || selected == t.id ? c.hover : Color.clear))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected == t.id ? c.line : Color.clear, lineWidth: 1))
                 .padding(.vertical, 1)
             }
         }
@@ -1358,6 +1441,131 @@ struct HelperWindow: View {
             Divider()
             Button("Delete") { model.onTask("delete", t.id, "") }
         }
+    }
+
+    // ---- notes: a field under the task, lined up with its text; saved when you click away or
+    // press Return (⌥Return for a new line); Esc closes it unchanged
+    func openNote(_ t: HelperModel.TaskItem) {
+        noteText = t.notes
+        noteOpen = t.id
+        DispatchQueue.main.async { noteFocus = true }
+    }
+    func saveNote(_ t: HelperModel.TaskItem) {
+        guard noteOpen == t.id else { return }
+        noteOpen = nil
+        let v = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if v != t.notes { model.onTask("notes", t.id, v) }
+    }
+    func noteEditor(_ t: HelperModel.TaskItem, _ c: Ink) -> some View {
+        TextField("Add a note…", text: $noteText, axis: .vertical)
+            .lineLimit(2...10)
+            .textFieldStyle(.plain).font(KD.font(13)).foregroundColor(c.ink)
+            .focused($noteFocus)
+            .onSubmit { saveNote(t) }
+            .onExitCommand { noteOpen = nil }
+            .onChange(of: noteFocus) { focused in if !focused { saveNote(t) } }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 6).fill(c.hover))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(c.line, lineWidth: 1))
+            .padding(.leading, t.sub ? 63 : 36).padding(.trailing, 7).padding(.top, 2).padding(.bottom, 6)
+    }
+
+    // ---- finished tasks: hide them, or clear them (asks first)
+    @ViewBuilder func finishedBar(_ c: Ink) -> some View {
+        let finished = model.tasks.filter { !$0.sub && $0.done }.count
+        if finished > 0 || hideDone {
+            HStack(spacing: 14) {
+                QuietButton(title: hideDone ? "Show finished (\(finished))" : "Hide finished") { withAnimation(.easeOut(duration: 0.2)) { hideDone.toggle() } }
+                if finished > 0 {
+                    if confirmClear {
+                        Text("Clear \(finished) finished?").font(KD.font(12, bold: true)).foregroundColor(c.ink)
+                        QuietButton(title: "Yes", strong: true) { confirmClear = false; model.onTask("clear", 0, "") }
+                        QuietButton(title: "No") { confirmClear = false }
+                    } else {
+                        QuietButton(title: "Clear finished") { confirmClear = true }
+                    }
+                }
+                Spacer()
+            }
+            .padding(.leading, 8).padding(.top, 6)
+        }
+    }
+
+    // ---- keys, while no text is being typed: see the hint under the list
+    func installKeys() {
+        removeKeys()
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in handleKey(e) ? nil : e }
+    }
+    func removeKeys() {
+        if let m = keyMonitor { NSEvent.removeMonitor(m) }
+        keyMonitor = nil
+    }
+    func handleKey(_ e: NSEvent) -> Bool {
+        guard model.section == "home", drag == nil, editing == nil, noteOpen == nil, addingSub == nil else { return false }
+        if e.window?.firstResponder is NSText { return false } // typing in a field
+        let cmd = e.modifierFlags.contains(.command), shift = e.modifierFlags.contains(.shift)
+        if cmd && e.charactersIgnoringModifiers == "z" && model.undoText != nil { model.undoDelete(); return true }
+        let list = visibleTasks
+        let cur = list.first { $0.id == selected }
+        switch e.keyCode {
+        case 126, 125: // ↑ ↓
+            let dir = e.keyCode == 126 ? -1 : 1
+            if cmd, let t = cur { moveKey(t, dir); return true }
+            if cmd { return false }
+            if let t = cur, let i = list.firstIndex(where: { $0.id == t.id }) {
+                selected = list[max(0, min(list.count - 1, i + dir))].id
+            } else {
+                selected = hovered ?? (dir > 0 ? list.first?.id : list.last?.id)
+            }
+            return true
+        case 49: // Space
+            guard let t = cur else { return false }
+            model.onTask("toggle", t.id, ""); return true
+        case 36, 76: // Return
+            guard let t = cur else { return false }
+            editText = t.text; editing = t.id; return true
+        case 51, 117: // ⌫
+            guard let t = cur, let i = list.firstIndex(where: { $0.id == t.id }) else { return false }
+            let next = i + 1 < list.count ? list[i + 1].id : (i > 0 ? list[i - 1].id : nil)
+            model.onTask("delete", t.id, "")
+            selected = next
+            return true
+        case 48: // Tab / ⇧Tab
+            guard let t = cur else { return false }
+            if shift { outdent(t) } else { indent(t) }
+            return true
+        case 53: // Esc
+            if selected != nil { selected = nil; return true }
+            return false
+        default:
+            return false
+        }
+    }
+    // ⌘↑ ⌘↓: one place up or down among its siblings
+    func moveKey(_ t: HelperModel.TaskItem, _ dir: Int) {
+        let sib = model.tasks.filter { $0.parent == t.parent && $0.sub == t.sub }
+        guard let i = sib.firstIndex(where: { $0.id == t.id }) else { return }
+        var before: Int?
+        if dir < 0 { guard i > 0 else { return }; before = sib[i - 1].id }
+        else { guard i + 1 < sib.count else { return }; before = i + 2 < sib.count ? sib[i + 2].id : nil }
+        model.onTask("place", t.id, "\(t.parent.map(String.init) ?? "")|\(before.map(String.init) ?? "")")
+    }
+    // Tab: into the group of the task above
+    func indent(_ t: HelperModel.TaskItem) {
+        guard !t.sub, t.kids == 0 else { return }
+        let tops = model.tasks.filter { !$0.sub }
+        guard let i = tops.firstIndex(where: { $0.id == t.id }), i > 0 else { return }
+        let p = tops[i - 1].id
+        if foldedIDs.contains(p) { setFolded(p, false) }
+        model.onTask("place", t.id, "\(p)|")
+    }
+    // ⇧Tab: out of its group, just after it
+    func outdent(_ t: HelperModel.TaskItem) {
+        guard t.sub else { return }
+        let tops = model.tasks.filter { !$0.sub }
+        let i = tops.firstIndex { $0.id == t.parent } ?? (tops.count - 1)
+        let next = i + 1 < tops.count ? String(tops[i + 1].id) : ""
+        model.onTask("place", t.id, "|" + next)
     }
 
     // foldBadge: a parent task's "⌄ 8/9"; click to hide or show its subtasks
@@ -1559,6 +1767,24 @@ struct ScrollFinder: NSViewRepresentable {
     }
     func updateNSView(_ v: NSView, context: Context) {
         DispatchQueue.main.async { found(v.enclosingScrollView) }
+    }
+}
+
+// QuietButton: a text-only button (grey, ink on hover), for small actions under the list
+struct QuietButton: View {
+    @Environment(\.colorScheme) var scheme
+    let title: String
+    var strong = false
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        let c = Ink(scheme: scheme)
+        Button(action: action) {
+            Text(title).font(KD.font(12, bold: true)).foregroundColor(hover || strong ? c.ink : c.grey)
+                .underline(hover)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { hover = $0 }
     }
 }
 

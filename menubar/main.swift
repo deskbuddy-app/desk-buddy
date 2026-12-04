@@ -720,7 +720,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let id = x["id"] as? Int ?? 0
             return .init(id: id, text: x["text"] as? String ?? "", done: isDone(x),
                          pinned: (x["pinned"] as? Bool) == true || (x["pinned"] as? Int) == 1, sub: sub,
-                         parent: x["parent_id"] as? Int, kids: all.filter { ($0["parent_id"] as? Int) == id }.count)
+                         parent: x["parent_id"] as? Int, kids: all.filter { ($0["parent_id"] as? Int) == id }.count,
+                         notes: x["notes"] as? String ?? "")
         }
         let tasks = all.filter { $0["parent_id"] is NSNull || $0["parent_id"] == nil }
         // each task followed by its subtasks, in the Kindle's order
@@ -793,6 +794,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowWillClose(_ n: Notification) {
+        model.commitDelete() // a delete waiting for Undo goes through now
         NSApp.setActivationPolicy(.accessory)
     }
 
@@ -892,14 +894,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             model.onTask = { [weak self] act, id, text in
                 guard let self else { return }
+                if act == "delete" { self.model.deleteWithUndo(id); return } // sent after 5 s ("deletenow")
                 // straight away here; the backend confirms with the next refresh
                 if let i = self.model.tasks.firstIndex(where: { $0.id == id }) {
                     switch act {
                     case "toggle": self.model.tasks[i].done.toggle()
                     case "rename": self.model.tasks[i].text = text
-                    case "delete": self.model.tasks.removeAll { $0.id == id }
+                    case "notes": self.model.tasks[i].notes = text
                     default: break
                     }
+                }
+                if act == "clear" { // finished tasks go, with their subtasks
+                    let doneTops = Set(self.model.tasks.filter { !$0.sub && $0.done }.map(\.id))
+                    self.model.tasks.removeAll { t in t.done || doneTops.contains(t.parent ?? -1) }
                 }
                 if act == "place" {
                     let p = text.split(separator: "|", omittingEmptySubsequences: false).map { Int($0) }
@@ -919,7 +926,9 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.backend.send("POST", pinned ? "/api/unpin/\(self.currentList)" : "/api/tasks/\(id)/pin", nil, back)
                 case "up", "down": self.backend.send("POST", "/api/tasks/\(id)/move/\(act)", nil, back)
                 case "rename": self.backend.send("PATCH", "/api/tasks/\(id)", ["text": text], back)
-                case "delete": self.backend.send("DELETE", "/api/tasks/\(id)", nil, back)
+                case "deletenow": self.backend.send("DELETE", "/api/tasks/\(id)", nil, back)
+                case "notes": self.backend.send("PATCH", "/api/tasks/\(id)", ["notes": text], back)
+                case "clear": self.backend.post("/api/tasks/clear", ["profile": self.currentList, "done_only": true], back)
                 case "addsub": self.backend.post("/api/tasks", ["profile": self.currentList, "text": text, "parent_id": id], back)
                 case "place": // "parent|before", either empty
                     let p = text.split(separator: "|", omittingEmptySubsequences: false).map { Int($0) }
@@ -972,6 +981,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationWillTerminate(_ n: Notification) {
+        model.commitDelete()
         quitting = true
         stop()
         backend.stopServer()
