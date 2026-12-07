@@ -71,7 +71,10 @@ A small app in your menu bar connects your Mac. It runs Desk Buddy's server (so 
 - **A USB cable, once**: Desk Buddy for Mac or Windows puts Desk Buddy on the Kindle for you. After that it updates over Wi-Fi.
 - **That's it.** No account, no subscription. Desk Buddy runs its own small server on your computer.
 
-Optional: your own free **Cloudflare** server, so the Kindle and your phone keep working while your Mac sleeps or you're away. See [docs/cloud.md](docs/cloud.md).
+Optional:
+
+- Your own free **Cloudflare** server, so the Kindle and your phone keep working while your computer sleeps or you're away. See [docs/cloud.md](docs/cloud.md).
+- You can also run the Desk Buddy server on a home server with Docker. See [docs/docker.md](docs/docker.md).
 
 ## Set up
 
@@ -182,6 +185,7 @@ Even if I'm arguing against myself here: it's good practice not to download rand
 - [docs/install-mac.md](docs/install-mac.md): installing and using the Mac app
 - [docs/install-kindle.md](docs/install-kindle.md): putting Desk Buddy on the Kindle, using it, updating, removing it
 - [docs/cloud.md](docs/cloud.md): your own free cloud server (optional)
+- [docs/docker.md](docs/docker.md): running the server on your own machine with Docker (optional)
 - [docs/privacy.md](docs/privacy.md): what Desk Buddy sees, why, and where it goes
 - [docs/ai-tasks.md](docs/ai-tasks.md): let an AI assistant manage your tasks
 - [docs/troubleshooting.md](docs/troubleshooting.md): when something doesn't work

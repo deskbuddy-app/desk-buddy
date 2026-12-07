@@ -1,0 +1,9 @@
+node_modules/
+.bun/
+dist/
+.wrangler/
+public/kindle/
+local/config.json
+local/dist/
+.dev.vars
+.DS_Store
