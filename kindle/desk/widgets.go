@@ -146,7 +146,7 @@ func timeline(v *View, evs []Event, st Status, x0, x1, top, bottom int, start ti
 	for h := 0; h <= hours; h++ {
 		t := start.Add(time.Duration(h) * time.Hour)
 		yy := ypos(t)
-		drawText(img, hf, x0, yy+5, t.Format("15:04"), grey2)
+		drawText(img, hf, x0, yy+5, hourLabel(t), grey2)
 		fillRect(img, image.Rect(x0+46, yy, x1, yy+1), grey4)
 	}
 	type block struct {
@@ -238,9 +238,9 @@ func weatherWidget(v *View, st Status, ui *UI, x0, x1, y int) {
 		}
 		if h.Rain >= 50 {
 			at := time.Unix(h.T, 0).In(loc)
-			note = "Rain likely around " + at.Format("15:04")
+			note = "Rain likely around " + hhmm(at)
 			if at.Day() != st.Now.Day() {
-				note = "Rain likely overnight, around " + at.Format("15:04")
+				note = "Rain likely overnight, around " + hhmm(at)
 			}
 			break
 		}
@@ -267,7 +267,7 @@ func weatherWidget(v *View, st Status, ui *UI, x0, x1, y int) {
 	}
 	if len(w.Days) > 0 {
 		dd := w.Days[0]
-		drawText(img, face("ui", 14), x0, yy+160, "Sunrise "+time.Unix(dd.Sunrise, 0).In(loc).Format("15:04")+" · sunset "+time.Unix(dd.Sunset, 0).In(loc).Format("15:04"), grey3)
+		drawText(img, face("ui", 14), x0, yy+160, "Sunrise "+hhmm(time.Unix(dd.Sunrise, 0).In(loc))+" · sunset "+hhmm(time.Unix(dd.Sunset, 0).In(loc)), grey3)
 	}
 	v.add(Target{R: image.Rect(x0, y, x1, yy), Act: "tab", Arg: "weather"}) // tap: the full forecast
 }

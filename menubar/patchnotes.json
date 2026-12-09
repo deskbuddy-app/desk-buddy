@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.5.1",
+    "date": "2026-12-09",
+    "items": [
+      "If clicking Install closed Desk Buddy without updating, download this version once from github.com/deskbuddy-app/desk-buddy/releases. After that, updates install by themselves",
+      "Fixes Install in About › Updates: it now replaces the app and restarts it (thanks whellier)",
+      "The 12-hour clock setting now applies to every time on the Kindle, including the top bar (thanks akashgangadharan)"
+    ]
+  },
+  {
     "version": "1.5",
     "date": "2026-12-04",
     "items": [

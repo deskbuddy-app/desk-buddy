@@ -392,7 +392,7 @@ func offlineInfo(v *View, ui *UI, st Status) {
 	x0 := box.Min.X + 32
 	since := ""
 	if !st.LastOK.IsZero() {
-		since = " since " + st.LastOK.Format("15:04")
+		since = " since " + hhmm(st.LastOK)
 	}
 	title, lines := "Can't reach the cloud"+since, []string{
 		"The Kindle can't get online. Check its Wi-Fi.",

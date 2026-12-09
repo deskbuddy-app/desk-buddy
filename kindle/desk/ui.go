@@ -84,7 +84,7 @@ type UI struct {
 	ClockStyle    int                               // standby clock style (index into clockStyles)
 	LightMenu     bool                              // the brightness panel under the battery
 	StandbyCtl    bool                              // the control bar on the standby clock
-	Clock12       bool                              // standby and night clocks: 12-hour time
+	Clock12       bool                              // 12-hour time, for every clock and time
 	NoQuote       bool                              // standby clock: hide the quote line
 	NoEvent       bool                              // standby clock: hide the next calendar event
 	StandbyAt     time.Time                         // when that bar was opened (it hides after 10 s)
@@ -176,6 +176,7 @@ type UI struct {
 }
 
 func render(d *Desk, st Status, ui *UI) *View {
+	clock12 = ui.Clock12
 	v := &View{Img: newCanvas(LW, LH)}
 	switch {
 	case d == nil:
@@ -320,7 +321,7 @@ func header(v *View, d *Desk, st Status, ui *UI) {
 	if st.Offline {
 		rf, rc, reason = face("uiBold", 14), ink, "Offline · retrying"
 		if !st.LastOK.IsZero() {
-			reason = "Offline since " + st.LastOK.In(st.Now.Location()).Format("15:04")
+			reason = "Offline since " + hhmm(st.LastOK.In(st.Now.Location()))
 		}
 		if st.Waiting == 1 {
 			reason += " · 1 change waiting"
@@ -356,7 +357,7 @@ func header(v *View, d *Desk, st Status, ui *UI) {
 	tabBar(v, ui)
 
 	clk := face("serifB", 30)
-	clockX := drawRight(img, clk, LW-pad, barH/2+capHeight(clk)/2, st.Now.Format("15:04"), ink)
+	clockX := drawRight(img, clk, LW-pad, barH/2+capHeight(clk)/2, barTime(st.Now), ink)
 	v.add(Target{R: image.Rect(clockX-8, 0, LW, barH), Show: image.Rect(clockX-6, 14, LW-pad+6, 58), Act: "standby"})
 
 	dark := image.Rect(clockX-16-44, 14, clockX-16, 58)
@@ -827,6 +828,28 @@ func centreRows(img *image.Gray, top, bottom int) {
 		copy(band.Pix[(y+shift-top)*band.Stride:], img.Pix[y*img.Stride:y*img.Stride+img.Rect.Dx()])
 	}
 	copy(img.Pix[top*img.Stride:bottom*img.Stride], band.Pix)
+}
+
+// clock12: the 12-hour setting, for every time on screen (set at the start of each render)
+var clock12 bool
+
+// hhmm is a time of day in the chosen format: "15:04" or "3:04 pm".
+func hhmm(t time.Time) string { return clockText(t, clock12) }
+
+// barTime is the short time for the top bars: "15:04" or "3:04" (no am/pm, to fit).
+func barTime(t time.Time) string {
+	if clock12 {
+		return t.Format("3:04")
+	}
+	return t.Format("15:04")
+}
+
+// hourLabel is a whole hour for the calendar timeline: "15:00" or "3 pm".
+func hourLabel(t time.Time) string {
+	if clock12 {
+		return t.Format("3 pm")
+	}
+	return t.Format("15:04")
 }
 
 // clockText is the time as "15:04", or "3:04 pm" for the 12-hour clock.

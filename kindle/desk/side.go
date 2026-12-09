@@ -87,7 +87,7 @@ func agendaCard(img *image.Gray, d *Desk, st Status, x, y, w int) int {
 	return card(img, x, y, w, "NEXT UP", dayPrefix(e.Start, st)+hm(e.Start, st)+" "+e.Title, small, false, rows...)
 }
 
-func hm(t int64, st Status) string { return time.Unix(t, 0).In(st.Now.Location()).Format("15:04") }
+func hm(t int64, st Status) string { return hhmm(time.Unix(t, 0).In(st.Now.Location())) }
 
 func dayPrefix(t int64, st Status) string {
 	if time.Unix(t, 0).In(st.Now.Location()).Format("2006-01-02") == st.Now.Format("2006-01-02") {

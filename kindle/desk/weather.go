@@ -223,7 +223,7 @@ func weatherView(v *View, st Status, ui *UI) {
 			return ""
 		}
 		d := w.Days[i]
-		return "Sunrise " + time.Unix(d.Sunrise, 0).In(loc).Format("15:04") + " · Sunset " + time.Unix(d.Sunset, 0).In(loc).Format("15:04")
+		return "Sunrise " + hhmm(time.Unix(d.Sunrise, 0).In(loc)) + " · Sunset " + hhmm(time.Unix(d.Sunset, 0).In(loc))
 	}
 
 	type slot struct {
@@ -240,7 +240,7 @@ func weatherView(v *View, st Status, ui *UI) {
 	stripTitle := fmt.Sprintf("NEXT %d HOURS", cols)
 	if sel == 0 {
 		// Now: big picture, big temperature.
-		label(img, x0, barH+2+30, strings.ToUpper(w.Place)+" · UPDATED "+at.Format("15:04"), grey2)
+		label(img, x0, barH+2+30, strings.ToUpper(w.Place)+" · UPDATED "+hhmm(at), grey2)
 		c := w.Current
 		drawWeather(img, c.Code, c.Day, 150, 230, 210)
 		drawText(img, face("display", 130), 280, 262, deg(c.Temp), ink)

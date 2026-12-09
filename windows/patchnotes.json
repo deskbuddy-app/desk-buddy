@@ -1,5 +1,12 @@
 [
   {
+    "version": "1.5.1",
+    "date": "2026-12-09",
+    "items": [
+      "The 12-hour clock setting now applies to every time on the Kindle, including the top bar (thanks akashgangadharan)"
+    ]
+  },
+  {
     "version": "1.5",
     "date": "2026-12-04",
     "items": [

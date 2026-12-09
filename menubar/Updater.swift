@@ -108,6 +108,7 @@ enum Updater {
             // like install.sh: stop what the app started, replace Contents, sign, start at login again
             let sh = """
             #!/bin/sh
+            touch "$3/started"
             while kill -0 \(ProcessInfo.processInfo.processIdentifier) 2>/dev/null; do sleep 0.3; done
             pkill -f "$1/Contents/Resources/helper.py" 2>/dev/null
             pkill -f "$1/Contents/MacOS/desk-buddy-server" 2>/dev/null
@@ -119,12 +120,31 @@ enum Updater {
             """
             try? sh.write(to: script, atomically: true, encoding: .utf8)
             // its own session, so it outlives this app (launchd stops the app's process group)
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-            p.arguments = ["-c", "import os,sys; os.setsid(); os.execv('/bin/sh', ['sh'] + sys.argv[1:])", script.path, app, new.path, dir.path]
-            do { try p.run() } catch { return say("Couldn't start the installer: \(error.localizedDescription)", false) }
+            let r = spawnDetached(["/bin/sh", script.path, app, new.path, dir.path])
+            if r != 0 { return say("Couldn't start the installer (\(r)).", false) }
+            // only quit once the script is running, so a failed start never just closes the app
+            let started = dir.appendingPathComponent("started").path
+            for _ in 0..<30 where !FileManager.default.fileExists(atPath: started) { Thread.sleep(forTimeInterval: 0.1) }
+            guard FileManager.default.fileExists(atPath: started) else {
+                NSWorkspace.shared.open(URL(string: "https://github.com/deskbuddy-app/desk-buddy/releases/latest")!)
+                return say("Couldn't install it from here. Download the new version from GitHub (just opened) and replace the app.", false)
+            }
             say("Restarting…", true)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
         }.resume()
+    }
+
+    // Starts a program in a new session. Not Process + python's os.setsid(): Process makes the
+    // child a process group leader, and setsid fails for those, so the swap script never ran.
+    static func spawnDetached(_ argv: [String]) -> Int32 {
+        var attr: posix_spawnattr_t? = nil
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID))
+        var args: [UnsafeMutablePointer<CChar>?] = argv.map { strdup($0) }
+        args.append(nil)
+        defer { args.forEach { free($0) } }
+        var pid: pid_t = 0
+        return posix_spawn(&pid, argv[0], nil, &attr, args, environ)
     }
 }

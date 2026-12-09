@@ -21,7 +21,7 @@ func focusView(v *View, d *Desk, st Status) {
 	chevron(img, float64(back.Min.X+18), 38, 7, "left", ink)
 	drawText(img, bf, back.Min.X+34, 38+capHeight(bf)/2, "Back to desk", ink)
 	v.add(Target{R: back.Inset(-6), Show: back, Act: "focusview"})
-	drawRight(img, face("serifB", 26), LW-pad, 38+capHeight(face("serifB", 26))/2, st.Now.Format("15:04"), ink)
+	drawRight(img, face("serifB", 26), LW-pad, 38+capHeight(face("serifB", 26))/2, barTime(st.Now), ink)
 	if st.Battery >= 0 {
 		drawRight(img, face("ui", 15), LW-pad-90, 38+capHeight(face("ui", 15))/2, itoa(st.Battery)+"%", grey2)
 	}
