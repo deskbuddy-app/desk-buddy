@@ -1,20 +1,17 @@
-FROM oven/bun:1 AS base
+FROM oven/bun:1
 WORKDIR /app
+
+# dependencies first, so code changes don't reinstall them
+COPY package.json package-lock.json ./
+RUN bun install --production
 
 COPY . .
 
-# handle cache
-COPY package.json bun.lockb* ./
-
-# install deps
-RUN bun install --production
-
-# Data directory for the SQLite DB and settings
+# the SQLite database and settings live here
 RUN mkdir -p /data
 VOLUME ["/data"]
-
-# The server listens on this port; override with --port if needed
 EXPOSE 8787
 
-# Pass --data /data so the DB persists across container restarts
-CMD ["sh", "-c", "bun local/server.js --data /data --key \"$DESK_BUDDY_KEY\" --port 8787"]
+# the key comes from the KEY environment variable (kept off the command line),
+# the time zone from TZ
+CMD ["sh", "-c", "exec bun local/server.js --data /data --assets /app/public --port 8787 --tz \"${TZ:-Europe/London}\""]

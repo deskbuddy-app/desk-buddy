@@ -20,7 +20,14 @@ The Kindle, the phone page and the Windows app connect to it the same way.
 From the root of this repository:
 
 ```sh
-export DESK_BUDDY_KEY="$(openssl rand -hex 32)"
+cp .env.example .env
+```
+
+In `.env`, set `DESK_BUDDY_KEY` to a long random key (`openssl rand -hex 32` makes one)
+and `TZ` to your time zone (like `America/New_York`), so the calendar and clock are right.
+Then:
+
+```sh
 docker compose up -d --build
 ```
 
@@ -52,6 +59,7 @@ Replace `<your-server-ip>` with the address of the machine running the
 container, and the key with the one you generated above. Open Desk Buddy on
 the Kindle afterwards.
 
+The Kindle can't find a server in Docker by itself, so this step is needed.
 The Kindle must be on the same network as the server, or able to reach it. A Paperwhite 2 can only join 2.4 GHz, WPA2 networks.
 
 ## Connect from a browser (the phone page)
