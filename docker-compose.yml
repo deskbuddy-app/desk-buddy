@@ -1,0 +1,13 @@
+services:
+  desk-buddy:
+    build: ./worker
+    container_name: desk-buddy
+    hostname: desk-buddy
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      - KEY=${DESK_BUDDY_KEY:?set DESK_BUDDY_KEY in .env}
+      - TZ=${TZ:-Europe/London}
+    volumes:
+      - ./data:/data

@@ -3,6 +3,7 @@ backend/config.json
 kindle/desk/kindle-files/config.json
 worker/.dev.vars
 worker/wrangler.desk-buddy.toml
+.env
 # build output and tools
 node_modules/
 .wrangler/
